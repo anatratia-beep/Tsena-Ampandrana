@@ -1489,3 +1489,16 @@ a.bell { text-decoration: none; }
 .sit-modern td.sit-k-gross { font-weight: 700; color: var(--brand-deep); }
 .sit-modern thead tr:first-child th:first-child { border-radius: 12px 0 0 0; }
 .sit-modern thead tr:first-child th:last-child { border-radius: 0 12px 0 0; }
+/* Situation par page — version sobre : texte centré, en-tête clair, total discret */
+.sit-modern thead th { background: var(--surface-2) !important; color: var(--brand-deep) !important; text-align: center !important; border-bottom: 2px solid var(--brand-deep); font-weight: 600; letter-spacing: .04em; }
+.sit-modern thead tr:first-child th:first-child, .sit-modern thead tr:first-child th:last-child { border-radius: 0; }
+.sit-modern td, .sit-modern th.sit-page { text-align: center !important; }
+.sit-modern td.sit-c-sales { background: transparent !important; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.sit-modern tbody tr:nth-child(even) td, .sit-modern tbody tr:nth-child(even) .sit-page { background: var(--surface) !important; }
+.sit-modern tbody td, .sit-modern tbody th { border-bottom: 1px solid var(--line); }
+.sit-modern tbody tr:hover td, .sit-modern tbody tr:hover th { background: var(--surface-2) !important; }
+.sit-modern tfoot tr.t-total th, .sit-modern tfoot tr.t-total td { background: var(--surface-2) !important; color: var(--brand-deep); border-top: 2px solid var(--brand-deep); border-radius: 0 !important; }
+.sit-modern tfoot tr.t-total td .small { color: var(--muted); }
+.sit-modern tfoot tr.t-total td.neg { color: var(--danger); }
+.sit-modern tfoot .link-btn { color: var(--brand-deep); }
+.sit-modern .sit-chip { font-weight: 600; }
