@@ -357,11 +357,15 @@ function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
     const v = c.v(r);
     if (c.pm && v) {
       const m = c.pm, key = `${r.id}:${m}`, open = detail === key;
-      return <td key={c.k} className="t-num"><button type="button" className="link-btn num" style={{ padding: 0, font: 'inherit' }} aria-expanded={open} title="Voir le détail" onClick={() => setDetail(open ? '' : key)}>{fmtAr(v)}</button>
+      return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)}`}><button type="button" className="link-btn num" style={{ padding: 0, font: 'inherit' }} aria-expanded={open} title="Voir le détail" onClick={() => setDetail(open ? '' : key)}>{fmtAr(v)}</button>
         {open ? <div className="small" style={{ whiteSpace: 'nowrap' }}>Jour de la vente : {fmtAr(r.pay[m] || 0)}<br />1er paiement {c.l} : {fmtAr(r.later[m].l1)}<br />2ème paiement {c.l} : {fmtAr(r.later[m].l2)}<br /><strong>Total : {fmtAr(v)}</strong></div> : null}</td>;
     }
-    return <td key={c.k} className={`t-num ${v && c.cls ? c.cls : ''} ${c.strong ? 'sit-strong' : ''}`}>{v ? <>{c.minus ? '− ' : ''}{c.money ? fmtAr(v) : fmtNum(v)}</> : <span className="muted">—</span>}{v && sub(c, r) ? <div className="small muted">{sub(c, r)}</div> : null}</td>;
+    return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)} ${v && c.cls ? c.cls : ''} ${c.strong ? 'sit-strong' : ''}`}>{v ? <>{c.minus ? '− ' : ''}{c.money ? fmtAr(v) : fmtNum(v)}</> : <span className="muted">—</span>}{v && sub(c, r) ? <div className="small muted">{sub(c, r)}</div> : null}</td>;
   };
+  // Présentation du tableau : puces de couleur par moyen de paiement.
+  const grp = (k: string) => ['gross', 'cancel', 'rep'].includes(k) ? 'cmd' : k === 'sales' ? 'sales' : ['rest', 'exch'].includes(k) ? 'rest' : 'paid';
+  const CHIP: Record<string, string> = { cash: 'bw-cash', mvola: 'bw-mvola', orange: 'bw-orange', airtel: 'sit-airtel', card: 'sit-card' };
+  const pageCell = (r: PageSit, label?: string) => <th scope="row" className="sit-page"><span className="sit-name">{label ?? r.name}</span></th>;
   return (
     <div className="card card-flush situation-card">
       <div className="card-pad stack-s">
@@ -383,10 +387,12 @@ function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
         <p className="small muted" style={{ margin: 0 }}>Total commandes − annulé − reporté = <strong>ventes</strong> ; ventes = espèces (payées le jour de la vente) + MVola + Orange Money + Airtel Money + 1er paiement du reste + <strong>2ème paiement du reste</strong> + reste à payer.<br />Un 1er ou 2ème paiement fait en MVola ou Orange Money s’ajoute au total MVola ou Orange Money (cliquez sur le montant d’une page dans le tableau pour le détail) ; les cases 1er / 2ème paiement ne gardent que les espèces. Un paiement mixte est réparti entre ses moyens.<br />Le <strong>reste impayé</strong> après le <strong>1er paiement</strong> passe automatiquement au <strong>2ème paiement</strong> quand il est réglé les jours d’après (il n’apparaît plus séparément en « reste impayé » mais est comptabilisé dans le 2ème paiement). Le 1er paiement est le jour de travail suivant la vente (le dimanche n’est pas travaillé : vente du samedi → 1er paiement le lundi).<br />Une livraison reportée passe à sa nouvelle date ; un échange pris par le client compte dans les ventes, un échange non pris est retiré.<br />Une commande avec des articles de plusieurs pages est répartie selon la valeur de chaque page.</p>
       </div>
       {sit.rows.length === 0 ? <p className="card-pad small muted">Aucune activité sur cette période.</p> : (
-        <div className="table-wrap"><table className="table table-grid sit-table">
-          <thead><tr><th>Page</th>{cols.map((c) => <th key={c.k} className="t-num">{c.l}</th>)}</tr></thead>
-          <tbody>{sit.rows.map((r) => <tr key={r.id}><td><strong>{r.name}</strong></td>{cols.map((c) => cell(c, r))}</tr>)}</tbody>
-          {sit.rows.length > 1 && <tfoot><tr className="t-total"><td>{scope.strict ? 'Total de mes pages' : 'Total'}</td>{cols.map((c) => cell(c, T))}</tr></tfoot>}
+        <div className="table-wrap sit-wrap"><table className="bw-table sit-table sit-modern">
+          <thead>
+            <tr><th>Page</th>{cols.map((c) => <th key={c.k} className={`sit-h sit-h-${c.k}`}>{CHIP[c.k] ? <span className={`bw-chip sit-chip ${CHIP[c.k]}`}>{c.l}</span> : c.l}</th>)}</tr>
+          </thead>
+          <tbody>{sit.rows.map((r) => <tr key={r.id}>{pageCell(r)}{cols.map((c) => cell(c, r))}</tr>)}</tbody>
+          {sit.rows.length > 1 && <tfoot><tr className="t-total">{pageCell(T, scope.strict ? 'Total de mes pages' : 'Total')}{cols.map((c) => cell(c, T))}</tr></tfoot>}
         </table></div>
       )}
     </div>
