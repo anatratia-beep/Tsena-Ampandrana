@@ -82,7 +82,6 @@ function Board() {
       {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
       {can('orders.create') && <OrdersState />}
-      {(can('reports.view') || can('treasury.view')) && <CourierRecap />}
       {can('cashday.use') && (
         <div className="card row-between daycash-shortcut">
           <div><h3>Caisse du jour</h3><p className="small muted">Saisir une dépense de la caisse commune ou envoyer le récapitulatif global du jour.</p></div>
@@ -93,6 +92,7 @@ function Board() {
         </div>
       )}
 
+      {(can('reports.view') || can('treasury.view')) && <CourierRecap />}
       {(can('orders.create') || can('pos.sell')) && <BestSellers />}
       {(can('reports.view') || can('treasury.view')) && <><SituationCard /><ManagerSales /><SalesExtras /><h2 className="dash-title">Argent, stock et alertes</h2>{can('catalog.view') && <StockTotal />}<Watchlist /><ManagerMore /></>}
       {can('catalog.view') && <LowStock />}
