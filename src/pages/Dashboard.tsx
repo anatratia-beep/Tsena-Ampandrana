@@ -17,6 +17,7 @@ import { BarChart } from '../ui/chart';
 import { Delta } from './Reports';
 import { useMyScope } from '../lib/scope';
 import { situation, type PageSit } from '../lib/situation';
+import { daySynthesis } from '../lib/synthesis';
 import type { Courier, PayMethod } from '../lib/orders';
 import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
 import { useMeta, useTable } from '../lib/db';
@@ -81,6 +82,7 @@ function Board() {
       {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
       {can('orders.create') && <OrdersState />}
+      {(can('reports.view') || can('treasury.view')) && <CourierRecap />}
       {can('cashday.use') && (
         <div className="card row-between daycash-shortcut">
           <div><h3>Caisse du jour</h3><p className="small muted">Saisir une dépense de la caisse commune ou envoyer le récapitulatif global du jour.</p></div>
@@ -301,6 +303,40 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
             <table className="kv-table"><tbody>{dorm.map((d) => <tr key={d.p.id}><td>{d.p.name} <span className="muted small">· {d.p.code}</span></td><td>{d.qty} pcs</td></tr>)}</tbody></table>
           )}
         </div>
+      </div>
+    </>
+  );
+}
+
+/** Récapitulatif livreurs de la période choisie en haut : colis livrés et frais gagnés (mêmes chiffres que Récapitulatifs → Synthèse). */
+function CourierRecap() {
+  const orders = useTable<Order>('orders'); const couriers = useTable('couriers'); const settles = useTable('courierSettlements');
+  const [period] = usePeriod();
+  const to = period.to ?? todayYmd();
+  // Au plus 92 jours (jusqu'à la date de fin) pour rester rapide sur « Toute la période ».
+  const from0 = period.from ?? addDays(to, -91);
+  const from = from0 < addDays(to, -91) ? addDays(to, -91) : from0;
+  const rows = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; count: number; fees: number; value: number; returns: number }>();
+    for (let d = from; d <= to; d = addDays(d, 1)) for (const c of daySynthesis(d).couriers) {
+      const r = m.get(c.id) ?? { id: c.id, name: c.name, count: 0, fees: 0, value: 0, returns: 0 };
+      r.count += c.count; r.fees += c.feesCash + c.feesMvola; r.value += c.sans; r.returns += c.returns; m.set(c.id, r);
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count || b.fees - a.fees);
+  }, [from, to, orders, couriers, settles]);
+  const tot = rows.reduce((t, r) => ({ count: t.count + r.count, fees: t.fees + r.fees, value: t.value + r.value }), { count: 0, fees: 0, value: 0 });
+  return (
+    <>
+      <h2 className="dash-title">Livreurs</h2>
+      <div className="card card-flush">
+        {rows.length === 0 ? <p className="card-pad small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
+          <div className="table-wrap"><table className="table courier-recap">
+            <thead><tr><th>Livreur</th><th className="t-num">Livraisons</th><th className="t-num">Frais gagnés</th><th className="t-num">Commandes livrées<div className="fee-sub">sans frais</div></th></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.id}><td><strong>{r.name}</strong>{r.returns ? <div className="small muted">{r.returns} avec retour</div> : null}</td><td className="t-num num"><strong>{r.count}</strong></td><td className="t-num num cr-fee">{fmtAr(r.fees)}</td><td className="t-num num">{fmtAr(r.value)}</td></tr>)}</tbody>
+            <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{tot.count}</td><td className="t-num">{fmtAr(tot.fees)}</td><td className="t-num">{fmtAr(tot.value)}</td></tr></tfoot>
+          </table></div>
+        )}
+        <p className="card-pad small muted" style={{ margin: 0 }}><a href="#/recapitulatif">Voir le récapitulatif complet ›</a></p>
       </div>
     </>
   );
