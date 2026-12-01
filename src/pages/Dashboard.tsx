@@ -17,11 +17,12 @@ import { BarChart } from '../ui/chart';
 import { Delta } from './Reports';
 import { useMyScope } from '../lib/scope';
 import { situation, type PageSit } from '../lib/situation';
+import { daySynthesis } from '../lib/synthesis';
 import type { Courier, PayMethod } from '../lib/orders';
 import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
 import { useMeta, useTable } from '../lib/db';
 import type { Order } from '../lib/orders';
-import { isWalkIn } from '../lib/orders';
+import { isPickupZone, isWalkIn } from '../lib/orders';
 import { MyDeliveriesPage } from './MyDeliveries';
 import { DEFAULT_COMPANY, useCompany } from '../lib/settings';
 import { useSyncStatus } from '../lib/sync';
@@ -91,6 +92,7 @@ function Board() {
         </div>
       )}
 
+      {(can('reports.view') || can('treasury.view')) && <CourierRecap />}
       {(can('orders.create') || can('pos.sell')) && <BestSellers />}
       {(can('reports.view') || can('treasury.view')) && <><SituationCard /><ManagerSales /><SalesExtras /><h2 className="dash-title">Argent, stock et alertes</h2>{can('catalog.view') && <StockTotal />}<Watchlist /><ManagerMore /></>}
       {can('catalog.view') && <LowStock />}
@@ -302,6 +304,51 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
           )}
         </div>
       </div>
+    </>
+  );
+}
+
+/** Récapitulatif livreurs de la période choisie en haut : colis livrés et frais gagnés (mêmes chiffres que Récapitulatifs → Synthèse). */
+function CourierRecap() {
+  const [open, setOpen] = useState(false);
+  const orders = useTable<Order>('orders'); const couriers = useTable('couriers'); const settles = useTable('courierSettlements');
+  const [period] = usePeriod();
+  const to = period.to ?? todayYmd();
+  // Au plus 92 jours (jusqu'à la date de fin) pour rester rapide sur « Toute la période ».
+  const from0 = period.from ?? addDays(to, -91);
+  const from = from0 < addDays(to, -91) ? addDays(to, -91) : from0;
+  const rows = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; count: number; fees: number; value: number; returns: number }>();
+    for (let d = from; d <= to; d = addDays(d, 1)) for (const c of daySynthesis(d).couriers) {
+      const r = m.get(c.id) ?? { id: c.id, name: c.name, count: 0, fees: 0, value: 0, returns: 0 };
+      r.count += c.count; r.fees += c.feesCash + c.feesMvola; r.value += c.avec; r.returns += c.returns; m.set(c.id, r);
+    }
+    // Colis emportés dans la journée (sans attendre le retour du livreur) ; une commande annulée ou refusée ne compte plus.
+    for (const o of orders) {
+      if (!o.dispatchedAt || isWalkIn(o) || isPickupZone(o.zoneId) || (o.status !== 'cancelled' && o.status !== 'refused')) continue;
+      const d = dayOf(o.dispatchedAt); const r = m.get(o.courierId || '');
+      if (d >= from && d <= to && r) r.count--;
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count || b.fees - a.fees);
+  }, [from, to, orders, couriers, settles]);
+  const tot = rows.reduce((t, r) => ({ count: t.count + r.count, fees: t.fees + r.fees, value: t.value + r.value }), { count: 0, fees: 0, value: 0 });
+  return (
+    <>
+      <h2 className="dash-title">Livreurs</h2>
+      {rows.length === 0 ? <p className="card small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
+        <div className="cr-strip">
+          {rows.map((r, i) => <div key={r.id} className={`cr-chip ${i === 0 ? 'cr-top' : ''}`}>{i === 0 && <span className="cr-crown" title="Meilleur livreur" aria-label="Meilleur livreur">🏆</span>}<span className="cr-name">{r.name}</span><span className="cr-count num">{r.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(r.fees)}</strong></div>)}
+          <button type="button" className="cr-chip cr-total" title="Voir tous les livreurs" onClick={() => setOpen(true)}><span className="cr-name">Total ›</span><span className="cr-count num">{tot.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(tot.fees)}</strong></button>
+        </div>
+      )}
+      {open && <Modal title="Livreurs" onClose={() => setOpen(false)} wide>
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>Livreur</th><th className="t-num">Livraisons</th><th className="t-num">Frais gagnés</th><th className="t-num">Montant des commandes<div className="fee-sub">sans frais, après retours</div></th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><td><strong>{r.name}</strong>{r.returns ? <div className="small muted">{r.returns} avec retour</div> : null}</td><td className="t-num num"><strong>{r.count}</strong></td><td className="t-num num"><strong>{fmtAr(r.fees)}</strong></td><td className="t-num num">{fmtAr(r.value)}</td></tr>)}</tbody>
+          <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{tot.count}</td><td className="t-num">{fmtAr(tot.fees)}</td><td className="t-num">{fmtAr(tot.value)}</td></tr></tfoot>
+        </table></div>
+        <p className="small"><a href="#/recapitulatif" onClick={() => setOpen(false)}>Voir le récapitulatif complet ›</a></p>
+      </Modal>}
     </>
   );
 }
