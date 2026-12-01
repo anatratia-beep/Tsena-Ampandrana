@@ -77,7 +77,8 @@ function Board() {
         </div>
       )}
 
-      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary />{can('catalog.view') && <StockTotal />}<SituationCard /><ManagerSales /><SalesExtras /><ManagerMoney /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
+      {/* Ordre de l'accueil : résumé, dépenses et bénéfice, trésorerie, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
+      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
       {can('orders.create') && <OrdersState />}
       {can('cashday.use') && (
@@ -91,7 +92,7 @@ function Board() {
       )}
 
       {(can('orders.create') || can('pos.sell')) && <BestSellers />}
-      {(can('reports.view') || can('treasury.view')) && <><ManagerChart /><h2 className="dash-title">Argent, stock et alertes</h2><Watchlist /><ManagerMore /></>}
+      {(can('reports.view') || can('treasury.view')) && <><ManagerChart /><SituationCard /><ManagerSales /><SalesExtras /><h2 className="dash-title">Argent, stock et alertes</h2>{can('catalog.view') && <StockTotal />}<Watchlist /><ManagerMore /></>}
       {can('catalog.view') && <LowStock />}
       {steps.length > 0 && doneCount < steps.length && (
         <div className="card stack">
@@ -168,8 +169,9 @@ function ManagerMoney() { return <ManagerBoard part="money" />; }
 function ManagerChart() { return <ManagerBoard part="chart" />; }
 /** 4. Dépenses, bénéfice, évolution par jour, trésorerie, stock, meilleurs articles. */
 function ManagerMore() { return <ManagerBoard part="more" />; }
+function ManagerTreasury() { return <ManagerBoard part="treasury" />; }
 
-function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' | 'more' }) {
+function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' | 'more' | 'treasury' }) {
   const can = useCan();
   const cost = can('costs.view');
   const orders = useTable<Order>('orders'); const moves = useTable('cashMoves'); useTable('variants'); useTable('stockMoves'); useTable('purchases'); useTable('courierSettlements');
@@ -254,6 +256,16 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
       </div>
     </>
   );
+  if (part === 'treasury') return can('treasury.view') ? (
+          <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <h2>Trésorerie</h2>
+            <table className="kv-table"><tbody>
+              {(['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[]).filter((a) => (a !== 'bank' && a !== 'card') || bal[a]).map((a) => <tr key={a}><td>{ACCOUNTS[a]}</td><td className={bal[a] < 0 ? 'neg' : ''}>{fmtAr(bal[a])}</td></tr>)}
+              <tr><td>À verser par les livreurs</td><td>{fmtAr(courierDue)}</td></tr>
+              <tr className="total"><td>Total</td><td>{fmtAr(Object.values(bal).reduce((t, v) => t + v, 0) + courierDue)}</td></tr>
+            </tbody></table>
+          </a>
+  ) : null;
   if (part === 'chart') return (
     <div className="card stack-s">
       <h2>{cost ? 'Bénéfice net' : "Chiffre d'affaires"} par {bucket === 'day' ? 'jour' : 'mois'}{pts.length <= 1 ? ' (choisissez une semaine ou un mois pour voir l’évolution)' : ''}</h2>
@@ -263,16 +275,6 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   return (
     <>
       <div className="grid-2" style={{ alignItems: 'start' }}>
-        {can('treasury.view') && (
-          <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
-            <h2>Trésorerie</h2>
-            <table className="kv-table"><tbody>
-              {(['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[]).filter((a) => (a !== 'bank' && a !== 'card') || bal[a]).map((a) => <tr key={a}><td>{ACCOUNTS[a]}</td><td className={bal[a] < 0 ? 'neg' : ''}>{fmtAr(bal[a])}</td></tr>)}
-              <tr><td>À verser par les livreurs</td><td>{fmtAr(courierDue)}</td></tr>
-              <tr className="total"><td>Total</td><td>{fmtAr(Object.values(bal).reduce((t, v) => t + v, 0) + courierDue)}</td></tr>
-            </tbody></table>
-          </a>
-        )}
         <div className="card stack-s">
           <h2>Stock et arrivages</h2>
           <table className="kv-table"><tbody>
