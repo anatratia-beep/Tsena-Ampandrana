@@ -328,16 +328,12 @@ function CourierRecap() {
   return (
     <>
       <h2 className="dash-title">Livreurs</h2>
-      <div className="card card-flush">
-        {rows.length === 0 ? <p className="card-pad small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
-          <div className="table-wrap"><table className="table courier-recap">
-            <thead><tr><th>Livreur</th><th className="t-num">Livraisons</th><th className="t-num">Frais gagnés</th><th className="t-num">Commandes livrées<div className="fee-sub">sans frais</div></th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.id}><td><strong>{r.name}</strong>{r.returns ? <div className="small muted">{r.returns} avec retour</div> : null}</td><td className="t-num num"><strong>{r.count}</strong></td><td className="t-num num cr-fee">{fmtAr(r.fees)}</td><td className="t-num num">{fmtAr(r.value)}</td></tr>)}</tbody>
-            <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{tot.count}</td><td className="t-num">{fmtAr(tot.fees)}</td><td className="t-num">{fmtAr(tot.value)}</td></tr></tfoot>
-          </table></div>
-        )}
-        <p className="card-pad small muted" style={{ margin: 0 }}><a href="#/recapitulatif">Voir le récapitulatif complet ›</a></p>
-      </div>
+      {rows.length === 0 ? <p className="card small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
+        <div className="cr-strip">
+          {rows.map((r) => <div key={r.id} className="cr-chip"><span className="cr-name">{r.name}</span><span className="cr-count num">{r.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(r.fees)}</strong></div>)}
+          <a className="cr-chip cr-total" href="#/recapitulatif" title="Voir le récapitulatif complet"><span className="cr-name">Total ›</span><span className="cr-count num">{tot.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(tot.fees)}</strong></a>
+        </div>
+      )}
     </>
   );
 }
