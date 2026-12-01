@@ -1502,3 +1502,7 @@ a.bell { text-decoration: none; }
 .sit-modern tfoot tr.t-total td.neg { color: var(--danger); }
 .sit-modern tfoot .link-btn { color: var(--brand-deep); }
 .sit-modern .sit-chip { font-weight: 600; }
+.sit-modern thead th, .sit-modern tfoot tr.t-total th, .sit-modern tfoot tr.t-total td { background: #E6DDF8 !important; font-weight: 800 !important; }
+.sit-modern tfoot tr.t-total th, .sit-modern tfoot tr.t-total td { font-size: 15px; }
+:root[data-theme="dark"] .sit-modern thead th, :root[data-theme="dark"] .sit-modern tfoot tr.t-total th, :root[data-theme="dark"] .sit-modern tfoot tr.t-total td { background: var(--surface-2) !important; }
+.sit-modern tfoot .sit-name { font-weight: 800; font-size: 16px; }
