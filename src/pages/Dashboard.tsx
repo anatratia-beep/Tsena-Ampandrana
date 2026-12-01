@@ -516,7 +516,7 @@ function BestSellers() {
           {view !== 'dernieres' && <Choice label="Trier par" value={sort} onChange={(v) => setSort(v as typeof sort)} options={[{ value: 'revenue', label: 'CA' }, { value: 'qty', label: 'Quantité' }, ...(cost ? [{ value: 'gross', label: 'Bénéfice' }] : [])]} />}
         </div>
         {view === 'dernieres' ? (last.length ? <ul className="list">{last.map((o) => <OrderRow key={o.id} o={o} />)}</ul> : <p className="small muted">Aucune commande.</p>)
-          : groups.length === 0 ? <p className="small muted">Aucune vente sur la période choisie en haut (Ventes).</p> : (
+          : groups.length === 0 ? <p className="small muted">Aucune vente sur la période choisie en haut (Résumé).</p> : (
             <div className="bars">{groups.map((g, i) => (
               <div key={g.key} className="bar-row"><span className="bar-label"><span className="rank">{i + 1}</span> {g.label}{g.sub ? <span className="muted small"> · {g.sub}</span> : null}</span><span className="bar-track"><span className="bar-fill" style={{ width: `${Math.max(2, (Math.abs(g[sort] as number) / max) * 100)}%` }} /></span><strong className="num">{fmt(g)}</strong></div>
             ))}</div>
