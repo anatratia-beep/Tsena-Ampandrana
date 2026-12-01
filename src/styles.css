@@ -1514,3 +1514,8 @@ a.bell { text-decoration: none; }
 .notif-toast .notif-main strong { font-size: .92rem; }
 @keyframes notif-drop { 0% { opacity: 0; transform: translateY(-120%); } 12% { opacity: 1; transform: translateY(0); } 88% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-120%); } }
 @media (prefers-reduced-motion: reduce) { .notif-toast { animation: none; } }
+/* Résumé : la case Dépenses s'ouvre pour voir le détail */
+.sm-cell.sm-click { font: inherit; color: inherit; text-align: left; border: 0; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.sm-cell.sm-click:hover { box-shadow: 0 0 0 2px var(--lav-2); }
+.sm-cell.sm-click:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.sm-see { font-size: 11px; font-weight: 600; color: var(--brand); margin-left: 4px; }

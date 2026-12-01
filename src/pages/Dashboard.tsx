@@ -10,7 +10,7 @@ import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
 import { addDays } from '../lib/money';
-import { ACCOUNTS, balances, courierBalance, today as todayYmd, type AccountId } from '../lib/money';
+import { ACCOUNTS, balances, courierBalance, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart } from '../ui/chart';
@@ -25,7 +25,7 @@ import { isWalkIn } from '../lib/orders';
 import { MyDeliveriesPage } from './MyDeliveries';
 import { DEFAULT_COMPANY, useCompany } from '../lib/settings';
 import { useSyncStatus } from '../lib/sync';
-import { Choice, IconButton, PageHead, timeAgo } from '../ui/kit';
+import { Choice, IconButton, Modal, PageHead, timeAgo } from '../ui/kit';
 import { Icon } from '../ui/icons';
 
 export function DashboardPage() {
@@ -177,6 +177,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const orders = useTable<Order>('orders'); const moves = useTable('cashMoves'); useTable('variants'); useTable('stockMoves'); useTable('purchases'); useTable('courierSettlements');
   const couriers = useTable<Courier>('couriers');
   const [period, setPeriod] = usePeriod();
+  const [showExp, setShowExp] = useState(false);
   const from = period.from ?? '2000-01-01', to = period.to ?? todayYmd();
   const lines = useMemo(() => salesLedger(from, to), [from, to, orders, moves]);
   const k = kpis(lines, from, to);
@@ -207,18 +208,20 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
     { label: 'Taux de marge', value: pct(k.margin), cur: k.margin, prev: kp.margin, show: cost, isPct: true, part: 'more' },
   ] as { label: string; value: string; cur: number; prev: number; show: boolean; part: string; strong?: boolean; isPct?: boolean; invert?: boolean }[];
   const tiles = all.filter((t) => t.show && t.part === (part === 'money' ? 'more' : part));
+  const periodLabel = period.key === 'today' ? "Aujourd'hui" : period.from && period.to ? (period.from === period.to ? new Date(`${period.from}T12:00:00`).toLocaleDateString('fr-FR') : `Du ${new Date(`${period.from}T12:00:00`).toLocaleDateString('fr-FR')} au ${new Date(`${period.to}T12:00:00`).toLocaleDateString('fr-FR')}`) : 'Toute la période';
   if (part === 'summary') return (
     <section className="card summary-hero">
       <div className="summary-head">
-        <div><h2>Résumé</h2><p className="small muted">{period.key === 'today' ? "Aujourd'hui" : period.from && period.to ? (period.from === period.to ? new Date(`${period.from}T12:00:00`).toLocaleDateString('fr-FR') : `Du ${new Date(`${period.from}T12:00:00`).toLocaleDateString('fr-FR')} au ${new Date(`${period.to}T12:00:00`).toLocaleDateString('fr-FR')}`) : 'Toute la période'}</p></div>
+        <div><h2>Résumé</h2><p className="small muted">{periodLabel}</p></div>
         <div className="summary-tools"><PeriodPicker value={period} onChange={setPeriod} />{can('reports.view') && <a className="link-btn summary-link" href="#/rapports/patron">Rapport au patron ›</a>}</div>
       </div>
       <div className="summary-grid">
         <div className="sm-cell"><span className="sm-label">Chiffre d’affaires</span><strong className="sm-value num">{fmtAr(k.revenue)}</strong><span className="sm-delta"><Delta cur={k.revenue} prev={kp.revenue} /></span></div>
-        <div className="sm-cell"><span className="sm-label">Dépenses</span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></div>
+        <button type="button" className="sm-cell sm-click" title="Voir le détail des dépenses" onClick={() => setShowExp(true)}><span className="sm-label">Dépenses <span className="sm-see">voir ›</span></span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></button>
         <div className="sm-cell"><span className="sm-label">Reste <span className="muted">(CA − dépenses)</span></span><strong className={`sm-value num ${k.revenue - k.expenses < 0 ? 'neg' : ''}`}>{fmtAr(k.revenue - k.expenses)}</strong><span className="sm-delta"><Delta cur={k.revenue - k.expenses} prev={kp.revenue - kp.expenses} /></span></div>
         {cost && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
       </div>
+      {showExp && <ExpenseList from={from} to={to} label={periodLabel} onClose={() => setShowExp(false)} />}
     </section>
   );
   if (part === 'sales') return (
@@ -300,6 +303,33 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         </div>
       </div>
     </>
+  );
+}
+
+/** Détail des dépenses de la période (mêmes lignes que le total « Dépenses » du résumé). */
+function ExpenseList({ from, to, label, onClose }: { from: string; to: string; label: string; onClose: () => void }) {
+  const moves = useTable<CashMove>('cashMoves'); const cats = useTable<FinanceCategory>('financeCategories');
+  const catName = new Map(cats.map((c) => [c.id, c.name]));
+  const list = moves.filter((m) => m.type === 'expense' && dayOf(m.at) >= from && dayOf(m.at) <= to).sort((a, b) => b.at.localeCompare(a.at));
+  const total = list.reduce((t, m) => t - m.amount, 0);
+  const multiDay = from !== to;
+  return (
+    <Modal title={`Dépenses · ${label}`} onClose={onClose} wide>
+      {list.length === 0 ? <p className="muted">Aucune dépense sur cette période.</p> : (
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>{multiDay ? 'Date' : 'Heure'}</th><th>Dépense</th><th>Compte</th><th>Par</th><th className="t-num">Montant</th></tr></thead>
+          <tbody>{list.map((m) => <tr key={m.id}>
+            <td className="nowrap">{new Date(m.at).toLocaleString('fr-FR', multiDay ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' })}</td>
+            <td><strong>{m.label || (m.categoryId && catName.get(m.categoryId)) || 'Dépense'}</strong>{m.label && m.categoryId && catName.get(m.categoryId) ? <div className="small muted">{catName.get(m.categoryId)}</div> : null}{m.note ? <div className="small muted">{m.note}</div> : null}</td>
+            <td>{ACCOUNTS[m.account] ?? m.account}</td>
+            <td className="small muted">{m.userName ?? ''}</td>
+            <td className="t-num">{fmtAr(-m.amount)}</td>
+          </tr>)}</tbody>
+          <tfoot><tr className="t-total"><td colSpan={4}>Total ({list.length})</td><td className="t-num">{fmtAr(total)}</td></tr></tfoot>
+        </table></div>
+      )}
+      <p className="small"><a href="#/depenses" onClick={onClose}>Ouvrir la page Dépenses ›</a></p>
+    </Modal>
   );
 }
 
