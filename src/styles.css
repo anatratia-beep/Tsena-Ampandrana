@@ -1506,3 +1506,11 @@ a.bell { text-decoration: none; }
 .sit-modern tfoot tr.t-total th, .sit-modern tfoot tr.t-total td { font-size: 15px; }
 :root[data-theme="dark"] .sit-modern thead th, :root[data-theme="dark"] .sit-modern tfoot tr.t-total th, :root[data-theme="dark"] .sit-modern tfoot tr.t-total td { background: var(--surface-2) !important; }
 .sit-modern tfoot .sit-name { font-weight: 800; font-size: 16px; }
+/* Notifications qui tombent du haut, 2 s, puis disparaissent */
+.notif-toasts { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000; display: grid; gap: 8px; width: min(520px, calc(100% - 24px)); pointer-events: none; }
+.notif-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface); color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-left: 5px solid var(--brand); box-shadow: 0 14px 30px -12px rgba(0,0,0,.35); animation: notif-drop 2.6s ease both; }
+.notif-toast.notif-urgent { border-left-color: var(--danger, #c0392b); }
+.notif-toast.notif-important { border-left-color: var(--gold, #d69e2e); }
+.notif-toast .notif-main strong { font-size: .92rem; }
+@keyframes notif-drop { 0% { opacity: 0; transform: translateY(-120%); } 12% { opacity: 1; transform: translateY(0); } 88% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-120%); } }
+@media (prefers-reduced-motion: reduce) { .notif-toast { animation: none; } }

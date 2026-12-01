@@ -108,13 +108,12 @@ ok(tx.includes('Copie incomplète') && tx.includes('12 fiches seulement'), 'copi
 await p.keyboard.press('Escape'); await p.waitForTimeout(200);
 ok(N(await p.locator('main').innerText()).includes('Données actuelles'), 'contrôle des copies expliqué, avec les données actuelles');
 
-// 3. Notifications : voir plus, page dédiée, plus tard, ne plus afficher, retour si nouveau problème
+// 3. Notifications : alerte de 2 s, page dédiée, plus tard, ne plus afficher, retour si nouveau problème
 await p.evaluate(async () => { await window.__tsena.setMeta('cloud', null); });
-await p.goto('http://localhost:5173/#/'); await p.waitForTimeout(800);
-const more = p.locator('.notif-bar').getByRole('button', { name: 'voir plus' }).first();
-ok(await more.count() === 1, 'notification longue coupée avec « voir plus »');
-await more.click(); await p.waitForTimeout(150);
-ok(await p.locator('.notif-bar').getByRole('button', { name: 'voir moins' }).count() >= 1, '« voir plus » affiche tout le texte');
+await p.goto('http://localhost:5173/#/'); await p.reload(); await p.waitForTimeout(800);
+ok(await p.locator('.notif-toast').count() >= 1, 'notification qui tombe du haut à l’ouverture');
+await p.waitForTimeout(2800);
+ok(await p.locator('.notif-toast').count() === 0, 'elle disparaît après 2 secondes (reste dans la cloche)');
 ok(await p.locator('nav, .sidebar').getByText('Notifications').count() > 0 || W < 700, 'menu « Notifications »');
 await p.goto('http://localhost:5173/#/notifications'); await p.waitForTimeout(600);
 tx = N(await p.locator('main').innerText());
