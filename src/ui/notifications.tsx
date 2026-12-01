@@ -1,8 +1,8 @@
-// Notifications à l'écran : bandeau en haut des pages (les plus importantes), cloche avec le nombre, et page
+// Notifications à l'écran : petites alertes qui tombent du haut 2 secondes, cloche avec le nombre, et page
 // « Notifications » avec la liste complète (actives, reportées, masquées).
 // × = « plus tard » : la notification revient après 1 h (urgente), 2 h (importante) ou 5 h (information).
 import { useEffect, useState } from 'react';
-import { LEVEL_LABEL, SNOOZE_H, hideNotif, hiddenNotifs, snooze, snoozeTomorrow, unhideNotif, unsnooze, useNotifications, type Notif } from '../lib/notify';
+import { LEVEL_LABEL, SNOOZE_H, hideNotif, hiddenNotifs, snooze, snoozeTomorrow, unhideNotif, unsnooze, useNotifications, notifSig, type Notif } from '../lib/notify';
 import { useMeta } from '../lib/db';
 import { PayDue } from '../pages/Expenses';
 import { Button, IconButton, PageHead } from './kit';
@@ -59,21 +59,31 @@ function Item({ n, onPay, full }: { n: Notif & { until?: string }; onPay: (n: No
   );
 }
 
-/** Bandeau : au plus 3 notifications non reportées. */
+/** Notifications qui « tombent » : chaque nouvelle notification glisse depuis le haut, reste 2 secondes puis
+ *  disparaît. Elle reste ensuite dans la cloche et la page Notifications (historique). Une même notification
+ *  ne retombe pas tant que l'app reste ouverte. */
+const toasted = new Set<string>();
 export function NotifBar() {
   useTick();
   const list = useNotifications().filter((n) => !n.until);
-  const [pay, setPay] = useState<Notif | null>(null);
-  // Sur téléphone, une seule (la plus importante) pour laisser la place à la page ; les autres sont dans la cloche.
-  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 600px)').matches);
-  useEffect(() => { const m = matchMedia('(max-width: 600px)'); const f = () => setNarrow(m.matches); m.addEventListener?.('change', f); return () => m.removeEventListener?.('change', f); }, []);
-  if (!list.length || location.hash.startsWith('#/notifications')) return null;
-  const max = narrow ? 1 : 3;
+  const key = list.map(notifSig).join('~');
+  const [show, setShow] = useState<Notif[]>([]);
+  useEffect(() => {
+    const fresh = list.filter((n) => !toasted.has(notifSig(n)));
+    if (!fresh.length) return;
+    fresh.forEach((n) => toasted.add(notifSig(n)));
+    setShow(fresh.slice(0, 3));
+  }, [key]);
+  useEffect(() => { if (!show.length) return; const t = setTimeout(() => setShow([]), 2600); return () => clearTimeout(t); }, [show]);
+  if (!show.length || location.hash.startsWith('#/notifications')) return null;
   return (
-    <div className="notif-bar" role="status">
-      {list.slice(0, max).map((n) => <Item key={n.id} n={n} onPay={setPay} />)}
-      {list.length > max && <a className="small muted notif-more" href="#/notifications"><Icon name="bell" size={14} /> + {list.length - max} autre(s) notification(s) : tout voir</a>}
-      {pay?.due && <PayDue d={pay.due} onClose={() => setPay(null)} />}
+    <div className="notif-toasts" role="status" aria-live="polite">
+      {show.map((n) => (
+        <a key={n.id} className={`notif-toast notif-${n.level}`} href={n.href ?? '#/notifications'} onClick={() => setShow([])}>
+          <Icon name="bell" size={18} />
+          <span className="notif-main"><strong>{n.title}</strong>{n.text && <span className="small muted">{n.text}</span>}</span>
+        </a>
+      ))}
     </div>
   );
 }
