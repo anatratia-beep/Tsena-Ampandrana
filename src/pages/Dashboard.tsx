@@ -357,18 +357,15 @@ function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
     const v = c.v(r);
     if (c.pm && v) {
       const m = c.pm, key = `${r.id}:${m}`, open = detail === key;
-      return <td key={c.k} className={`t-num sit-c-${grp(c.k)}`}><button type="button" className="link-btn num" style={{ padding: 0, font: 'inherit' }} aria-expanded={open} title="Voir le détail" onClick={() => setDetail(open ? '' : key)}>{fmtAr(v)}</button>
+      return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)}`}><button type="button" className="link-btn num" style={{ padding: 0, font: 'inherit' }} aria-expanded={open} title="Voir le détail" onClick={() => setDetail(open ? '' : key)}>{fmtAr(v)}</button>
         {open ? <div className="small" style={{ whiteSpace: 'nowrap' }}>Jour de la vente : {fmtAr(r.pay[m] || 0)}<br />1er paiement {c.l} : {fmtAr(r.later[m].l1)}<br />2ème paiement {c.l} : {fmtAr(r.later[m].l2)}<br /><strong>Total : {fmtAr(v)}</strong></div> : null}</td>;
     }
-    return <td key={c.k} className={`t-num sit-c-${grp(c.k)} ${v && c.cls ? c.cls : ''} ${c.strong ? 'sit-strong' : ''}`}>{v ? <>{c.minus ? '− ' : ''}{c.money ? fmtAr(v) : fmtNum(v)}</> : <span className="muted">—</span>}{v && sub(c, r) ? <div className="small muted">{sub(c, r)}</div> : null}</td>;
+    return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)} ${v && c.cls ? c.cls : ''} ${c.strong ? 'sit-strong' : ''}`}>{v ? <>{c.minus ? '− ' : ''}{c.money ? fmtAr(v) : fmtNum(v)}</> : <span className="muted">—</span>}{v && sub(c, r) ? <div className="small muted">{sub(c, r)}</div> : null}</td>;
   };
-  // Présentation du tableau : groupes de colonnes, puces de couleur par moyen de paiement, part encaissée par page.
+  // Présentation du tableau : puces de couleur par moyen de paiement.
   const grp = (k: string) => ['gross', 'cancel', 'rep'].includes(k) ? 'cmd' : k === 'sales' ? 'sales' : ['rest', 'exch'].includes(k) ? 'rest' : 'paid';
-  const GL: Record<string, string> = { cmd: 'Commandes', sales: 'Ventes', paid: 'Encaissé', rest: 'Reste' };
-  const groups = cols.reduce((g: { k: string; l: string; n: number }[], c) => { const k = grp(c.k); if (g.length && g[g.length - 1].k === k) g[g.length - 1].n++; else g.push({ k, l: GL[k], n: 1 }); return g; }, []);
   const CHIP: Record<string, string> = { cash: 'bw-cash', mvola: 'bw-mvola', orange: 'bw-orange', airtel: 'sit-airtel', card: 'sit-card' };
-  const pageCell = (r: PageSit, label?: string) => { const pct = r.sales > 0 ? Math.max(0, Math.min(100, Math.round(((r.sales - r.rest) / r.sales) * 100))) : 0; return (
-    <th scope="row" className="sit-page"><span className="sit-name">{label ?? r.name}</span>{r.sales > 0 && <span className="sit-bar" title={`${pct} % des ventes encaissé`}><i style={{ width: `${pct}%` }} /></span>}{r.sales > 0 && <span className="sit-pct">{pct} % encaissé</span>}</th>); };
+  const pageCell = (r: PageSit, label?: string) => <th scope="row" className="sit-page"><span className="sit-name">{label ?? r.name}</span></th>;
   return (
     <div className="card card-flush situation-card">
       <div className="card-pad stack-s">
@@ -392,7 +389,6 @@ function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
       {sit.rows.length === 0 ? <p className="card-pad small muted">Aucune activité sur cette période.</p> : (
         <div className="table-wrap sit-wrap"><table className="bw-table sit-table sit-modern">
           <thead>
-            <tr className="sit-groups"><th></th>{groups.map((g) => <th key={g.l} colSpan={g.n} className={`sit-g sit-g-${g.k}`}>{g.l}</th>)}</tr>
             <tr><th>Page</th>{cols.map((c) => <th key={c.k} className={`sit-h sit-h-${c.k}`}>{CHIP[c.k] ? <span className={`bw-chip sit-chip ${CHIP[c.k]}`}>{c.l}</span> : c.l}</th>)}</tr>
           </thead>
           <tbody>{sit.rows.map((r) => <tr key={r.id}>{pageCell(r)}{cols.map((c) => cell(c, r))}</tr>)}</tbody>

@@ -1486,3 +1486,6 @@ a.bell { text-decoration: none; }
 .sit-modern tfoot .link-btn { color: #fff; }
 .sit-modern thead th:first-child { position: sticky; left: 0; z-index: 2; }
 .sit-modern thead tr.sit-groups th:first-child { background: var(--surface); }
+.sit-modern td.sit-k-gross { font-weight: 700; color: var(--brand-deep); }
+.sit-modern thead tr:first-child th:first-child { border-radius: 12px 0 0 0; }
+.sit-modern thead tr:first-child th:last-child { border-radius: 0 12px 0 0; }
