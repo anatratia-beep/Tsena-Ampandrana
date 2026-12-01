@@ -22,7 +22,7 @@ import type { Courier, PayMethod } from '../lib/orders';
 import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
 import { useMeta, useTable } from '../lib/db';
 import type { Order } from '../lib/orders';
-import { isWalkIn } from '../lib/orders';
+import { isPickupZone, isWalkIn } from '../lib/orders';
 import { MyDeliveriesPage } from './MyDeliveries';
 import { DEFAULT_COMPANY, useCompany } from '../lib/settings';
 import { useSyncStatus } from '../lib/sync';
@@ -321,7 +321,13 @@ function CourierRecap() {
     const m = new Map<string, { id: string; name: string; count: number; fees: number; value: number; returns: number }>();
     for (let d = from; d <= to; d = addDays(d, 1)) for (const c of daySynthesis(d).couriers) {
       const r = m.get(c.id) ?? { id: c.id, name: c.name, count: 0, fees: 0, value: 0, returns: 0 };
-      r.count += c.count; r.fees += c.feesCash + c.feesMvola; r.value += c.sans; r.returns += c.returns; m.set(c.id, r);
+      r.count += c.count; r.fees += c.feesCash + c.feesMvola; r.value += c.avec; r.returns += c.returns; m.set(c.id, r);
+    }
+    // Colis emportés dans la journée (sans attendre le retour du livreur) ; une commande annulée ou refusée ne compte plus.
+    for (const o of orders) {
+      if (!o.dispatchedAt || isWalkIn(o) || isPickupZone(o.zoneId) || (o.status !== 'cancelled' && o.status !== 'refused')) continue;
+      const d = dayOf(o.dispatchedAt); const r = m.get(o.courierId || '');
+      if (d >= from && d <= to && r) r.count--;
     }
     return [...m.values()].sort((a, b) => b.count - a.count || b.fees - a.fees);
   }, [from, to, orders, couriers, settles]);
@@ -345,7 +351,7 @@ function CourierRecap() {
       )}
       {open && <Modal title="Livreurs" onClose={() => setOpen(false)} wide>
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Livreur</th><th className="t-num">Livraisons</th><th className="t-num">Frais gagnés</th><th className="t-num">Commandes livrées<div className="fee-sub">sans frais</div></th></tr></thead>
+          <thead><tr><th>Livreur</th><th className="t-num">Livraisons</th><th className="t-num">Frais gagnés</th><th className="t-num">Montant des commandes<div className="fee-sub">sans frais, après retours</div></th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id}><td><strong>{r.name}</strong>{r.returns ? <div className="small muted">{r.returns} avec retour</div> : null}</td><td className="t-num num"><strong>{r.count}</strong></td><td className="t-num num"><strong>{fmtAr(r.fees)}</strong></td><td className="t-num num">{fmtAr(r.value)}</td></tr>)}</tbody>
           <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{tot.count}</td><td className="t-num">{fmtAr(tot.fees)}</td><td className="t-num">{fmtAr(tot.value)}</td></tr></tfoot>
         </table></div>
