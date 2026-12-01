@@ -310,6 +310,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
 
 /** Récapitulatif livreurs de la période choisie en haut : colis livrés et frais gagnés (mêmes chiffres que Récapitulatifs → Synthèse). */
 function CourierRecap() {
+  const [open, setOpen] = useState(false);
   const orders = useTable<Order>('orders'); const couriers = useTable('couriers'); const settles = useTable('courierSettlements');
   const [period] = usePeriod();
   const to = period.to ?? todayYmd();
@@ -329,11 +330,27 @@ function CourierRecap() {
     <>
       <h2 className="dash-title">Livreurs</h2>
       {rows.length === 0 ? <p className="card small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
-        <div className="cr-strip">
-          {rows.map((r) => <div key={r.id} className="cr-chip"><span className="cr-name">{r.name}</span><span className="cr-count num">{r.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(r.fees)}</strong></div>)}
-          <a className="cr-chip cr-total" href="#/recapitulatif" title="Voir le récapitulatif complet"><span className="cr-name">Total ›</span><span className="cr-count num">{tot.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(tot.fees)}</strong></a>
+        <div className="card cr-card">
+          <div className="cr-best">
+            <span className="cr-medal" aria-hidden="true">🏆</span>
+            <div><span className="small muted">Meilleur livreur</span><div className="cr-name">{rows[0].name}</div></div>
+            <div className="cr-stat"><strong className="num">{rows[0].count}</strong><span className="small muted">livraisons</span></div>
+            <div className="cr-stat"><strong className="num cr-fee">{fmtAr(rows[0].fees)}</strong><span className="small muted">frais</span></div>
+          </div>
+          <div className="cr-side">
+            <span className="small muted">Tous ({rows.length}) : <strong className="num">{tot.count}</strong> livr. · <strong className="num">{fmtAr(tot.fees)}</strong></span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>Voir tous ›</button>
+          </div>
         </div>
       )}
+      {open && <Modal title="Livreurs" onClose={() => setOpen(false)} wide>
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>Livreur</th><th className="t-num">Livraisons</th><th className="t-num">Frais gagnés</th><th className="t-num">Commandes livrées<div className="fee-sub">sans frais</div></th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><td><strong>{r.name}</strong>{r.returns ? <div className="small muted">{r.returns} avec retour</div> : null}</td><td className="t-num num"><strong>{r.count}</strong></td><td className="t-num num"><strong>{fmtAr(r.fees)}</strong></td><td className="t-num num">{fmtAr(r.value)}</td></tr>)}</tbody>
+          <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{tot.count}</td><td className="t-num">{fmtAr(tot.fees)}</td><td className="t-num">{fmtAr(tot.value)}</td></tr></tfoot>
+        </table></div>
+        <p className="small"><a href="#/recapitulatif" onClick={() => setOpen(false)}>Voir le récapitulatif complet ›</a></p>
+      </Modal>}
     </>
   );
 }
