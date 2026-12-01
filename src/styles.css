@@ -1534,3 +1534,5 @@ a.bell { text-decoration: none; }
 .cr-chip.cr-total { background: #E6DDF8; border-color: var(--lav-2); cursor: pointer; }
 [data-theme='dark'] .cr-chip.cr-total { background: var(--surface-2); }
 [data-theme='dark'] .cr-chip.cr-top { color: #3a2a00; }
+.sit-help summary { cursor: pointer; color: var(--brand); font-weight: 600; list-style: none; width: fit-content; }
+.sit-help summary::-webkit-details-marker { display: none; }
