@@ -337,7 +337,7 @@ function CourierRecap() {
       <h2 className="dash-title">Livreurs</h2>
       {rows.length === 0 ? <p className="card small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
         <div className="cr-strip">
-          {rows.map((r, i) => <div key={r.id} className={`cr-chip ${i === 0 ? 'cr-top' : ''}`}>{i === 0 && <span className="cr-crown" title="Meilleur livreur" aria-label="Meilleur livreur">👑</span>}<span className="cr-name">{r.name}</span><span className="cr-count num">{r.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(r.fees)}</strong></div>)}
+          {rows.map((r, i) => <div key={r.id} className={`cr-chip ${i === 0 ? 'cr-top' : ''}`}>{i === 0 && <span className="cr-crown" title="Meilleur livreur" aria-label="Meilleur livreur">🏆</span>}<span className="cr-name">{r.name}</span><span className="cr-count num">{r.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(r.fees)}</strong></div>)}
           <button type="button" className="cr-chip cr-total" title="Voir tous les livreurs" onClick={() => setOpen(true)}><span className="cr-name">Total ›</span><span className="cr-count num">{tot.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(tot.fees)}</strong></button>
         </div>
       )}
