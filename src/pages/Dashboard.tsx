@@ -77,7 +77,8 @@ function Board() {
         </div>
       )}
 
-      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary />{can('catalog.view') && <StockTotal />}<SituationCard /><ManagerSales /><SalesExtras /><ManagerMoney /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
+      {/* Ordre de l'accueil : résumé, dépenses et bénéfice (+ graphique), trésorerie et stock, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
+      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
       {can('orders.create') && <OrdersState />}
       {can('cashday.use') && (
@@ -91,7 +92,7 @@ function Board() {
       )}
 
       {(can('orders.create') || can('pos.sell')) && <BestSellers />}
-      {(can('reports.view') || can('treasury.view')) && <><ManagerChart /><h2 className="dash-title">Argent, stock et alertes</h2><Watchlist /><ManagerMore /></>}
+      {(can('reports.view') || can('treasury.view')) && <><SituationCard /><ManagerSales /><SalesExtras /><h2 className="dash-title">Argent, stock et alertes</h2>{can('catalog.view') && <StockTotal />}<Watchlist /><ManagerMore /></>}
       {can('catalog.view') && <LowStock />}
       {steps.length > 0 && doneCount < steps.length && (
         <div className="card stack">
@@ -168,8 +169,9 @@ function ManagerMoney() { return <ManagerBoard part="money" />; }
 function ManagerChart() { return <ManagerBoard part="chart" />; }
 /** 4. Dépenses, bénéfice, évolution par jour, trésorerie, stock, meilleurs articles. */
 function ManagerMore() { return <ManagerBoard part="more" />; }
+function ManagerTreasury() { return <ManagerBoard part="treasury" />; }
 
-function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' | 'more' }) {
+function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' | 'more' | 'treasury' }) {
   const can = useCan();
   const cost = can('costs.view');
   const orders = useTable<Order>('orders'); const moves = useTable('cashMoves'); useTable('variants'); useTable('stockMoves'); useTable('purchases'); useTable('courierSettlements');
@@ -199,9 +201,9 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
     { label: `Ventes (${k.shopOrders} sur place · ${k.onlineOrders} en ligne)`, value: String(k.orders), cur: k.orders, prev: kp.orders, show: true, part: 'sales' },
     { label: 'Panier moyen', value: fmtAr(k.avgBasket), cur: k.avgBasket, prev: kp.avgBasket, show: true, part: 'sales' },
     { label: 'Taux de retour', value: pct(k.returnRate), cur: k.returnRate, prev: kp.returnRate, show: true, isPct: true, invert: true, part: 'sales' },
-    { label: 'Dépenses', value: fmtAr(k.expenses), cur: k.expenses, prev: kp.expenses, show: true, invert: true, part: 'more' },
-    { label: 'Bénéfice brut', value: fmtAr(k.gross), cur: k.gross, prev: kp.gross, show: cost, part: 'more' },
-    { label: k.net >= 0 ? 'Bénéfice net' : 'Perte nette', value: fmtAr(k.net), cur: k.net, prev: kp.net, show: cost, strong: true, part: 'more' },
+    { label: 'Dépenses', value: fmtAr(k.expenses), cur: k.expenses, prev: kp.expenses, show: true, invert: true, part: 'summary-dup' },
+    { label: 'Bénéfice brut', value: fmtAr(k.gross), cur: k.gross, prev: kp.gross, show: cost, strong: true, part: 'more' },
+    { label: k.net >= 0 ? 'Bénéfice net' : 'Perte nette', value: fmtAr(k.net), cur: k.net, prev: kp.net, show: cost, strong: true, part: 'summary-dup' },
     { label: 'Taux de marge', value: pct(k.margin), cur: k.margin, prev: kp.margin, show: cost, isPct: true, part: 'more' },
   ] as { label: string; value: string; cur: number; prev: number; show: boolean; part: string; strong?: boolean; isPct?: boolean; invert?: boolean }[];
   const tiles = all.filter((t) => t.show && t.part === (part === 'money' ? 'more' : part));
@@ -240,7 +242,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
       </div>}
     </>
   );
-  if (part === 'money') return (
+  if (part === 'money') return tiles.length === 0 ? null : (
     <>
       <h2 className="dash-title">Dépenses et bénéfice</h2>
       <div className="stat-grid">
@@ -254,15 +256,9 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
       </div>
     </>
   );
-  if (part === 'chart') return (
-    <div className="card stack-s">
-      <h2>{cost ? 'Bénéfice net' : "Chiffre d'affaires"} par {bucket === 'day' ? 'jour' : 'mois'}{pts.length <= 1 ? ' (choisissez une semaine ou un mois pour voir l’évolution)' : ''}</h2>
-      <BarChart title="Évolution" bars={pts.map((p) => ({ key: p.key, label: p.label, long: p.long, value: cost ? p.gross - p.expenses : p.revenue, extra: `${p.orders} vente(s) · CA ${fmtAr(p.revenue)}` }))} format={fmtAr} />
-    </div>
-  );
-  return (
-    <>
-      <div className="grid-2" style={{ alignItems: 'start' }}>
+  // Trésorerie et stock côte à côte.
+  if (part === 'treasury') return (
+    <div className="grid-2" style={{ alignItems: 'start' }}>
         {can('treasury.view') && (
           <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
             <h2>Trésorerie</h2>
@@ -284,6 +280,17 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
             <tr><td>En livraison maintenant</td><td>{out.length} commande(s)</td></tr>
           </tbody></table>
         </div>
+    </div>
+  );
+  if (part === 'chart') return (
+    <div className="card stack-s">
+      <h2>{cost ? 'Bénéfice net' : "Chiffre d'affaires"} par {bucket === 'day' ? 'jour' : 'mois'}{pts.length <= 1 ? ' (choisissez une semaine ou un mois pour voir l’évolution)' : ''}</h2>
+      <BarChart title="Évolution" bars={pts.map((p) => ({ key: p.key, label: p.label, long: p.long, value: cost ? p.gross - p.expenses : p.revenue, extra: `${p.orders} vente(s) · CA ${fmtAr(p.revenue)}` }))} format={fmtAr} />
+    </div>
+  );
+  return (
+    <>
+      <div className="grid-2" style={{ alignItems: 'start' }}>
         <div className="card stack-s">
           <h2>Articles dormants</h2>
           <p className="small muted">En stock, aucune vente depuis 60 jours.</p>
@@ -509,7 +516,7 @@ function BestSellers() {
           {view !== 'dernieres' && <Choice label="Trier par" value={sort} onChange={(v) => setSort(v as typeof sort)} options={[{ value: 'revenue', label: 'CA' }, { value: 'qty', label: 'Quantité' }, ...(cost ? [{ value: 'gross', label: 'Bénéfice' }] : [])]} />}
         </div>
         {view === 'dernieres' ? (last.length ? <ul className="list">{last.map((o) => <OrderRow key={o.id} o={o} />)}</ul> : <p className="small muted">Aucune commande.</p>)
-          : groups.length === 0 ? <p className="small muted">Aucune vente sur la période choisie en haut (Ventes).</p> : (
+          : groups.length === 0 ? <p className="small muted">Aucune vente sur la période choisie en haut (Résumé).</p> : (
             <div className="bars">{groups.map((g, i) => (
               <div key={g.key} className="bar-row"><span className="bar-label"><span className="rank">{i + 1}</span> {g.label}{g.sub ? <span className="muted small"> · {g.sub}</span> : null}</span><span className="bar-track"><span className="bar-fill" style={{ width: `${Math.max(2, (Math.abs(g[sort] as number) / max) * 100)}%` }} /></span><strong className="num">{fmt(g)}</strong></div>
             ))}</div>
