@@ -1519,12 +1519,17 @@ a.bell { text-decoration: none; }
 .sm-cell.sm-click:hover { box-shadow: 0 0 0 2px var(--lav-2); }
 .sm-cell.sm-click:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .sm-see { font-size: 11px; font-weight: 600; color: var(--brand); margin-left: 4px; }
-/* Accueil : meilleur livreur en une case, « Voir tous » ouvre la liste */
-.cr-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 18px; }
-.cr-best { display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap; }
-.cr-medal { font-size: 26px; }
-.cr-name { font-weight: 800; font-size: 17px; }
-.cr-stat { display: grid; }
-.cr-stat strong { font-size: 18px; font-weight: 800; }
-.cr-fee { color: var(--brand-deep); }
-.cr-side { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* Accueil : livreurs en petites cases ; le meilleur livreur (couronne) se démarque */
+.cr-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.cr-chip { position: relative; display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); color: inherit; text-decoration: none; font: inherit; text-align: left; }
+.cr-name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-count { font-size: 13px; color: var(--muted); }
+.cr-count small { font-size: 11px; }
+.cr-fee { font-size: 17px; font-weight: 800; color: var(--brand-deep); }
+.cr-chip.cr-top { background: linear-gradient(135deg, #FFF4CC, #FFE08A); border-color: #E8B931; box-shadow: 0 8px 20px -12px rgba(184,134,11,.7); }
+.cr-chip.cr-top .cr-fee { color: #7A4B00; }
+.cr-chip.cr-top .cr-count { color: #8A6A1F; }
+.cr-crown { position: absolute; top: -12px; right: 10px; font-size: 22px; filter: drop-shadow(0 2px 2px rgba(0,0,0,.2)); }
+.cr-chip.cr-total { background: #E6DDF8; border-color: var(--lav-2); cursor: pointer; }
+[data-theme='dark'] .cr-chip.cr-total { background: var(--surface-2); }
+[data-theme='dark'] .cr-chip.cr-top { color: #3a2a00; }

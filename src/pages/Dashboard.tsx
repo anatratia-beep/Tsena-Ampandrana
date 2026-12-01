@@ -336,17 +336,9 @@ function CourierRecap() {
     <>
       <h2 className="dash-title">Livreurs</h2>
       {rows.length === 0 ? <p className="card small muted">Aucune livraison sur la période choisie en haut (Résumé).</p> : (
-        <div className="card cr-card">
-          <div className="cr-best">
-            <span className="cr-medal" aria-hidden="true">🏆</span>
-            <div><span className="small muted">Meilleur livreur</span><div className="cr-name">{rows[0].name}</div></div>
-            <div className="cr-stat"><strong className="num">{rows[0].count}</strong><span className="small muted">livraisons</span></div>
-            <div className="cr-stat"><strong className="num cr-fee">{fmtAr(rows[0].fees)}</strong><span className="small muted">frais</span></div>
-          </div>
-          <div className="cr-side">
-            <span className="small muted">Tous ({rows.length}) : <strong className="num">{tot.count}</strong> livr. · <strong className="num">{fmtAr(tot.fees)}</strong></span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>Voir tous ›</button>
-          </div>
+        <div className="cr-strip">
+          {rows.map((r, i) => <div key={r.id} className={`cr-chip ${i === 0 ? 'cr-top' : ''}`}>{i === 0 && <span className="cr-crown" title="Meilleur livreur" aria-label="Meilleur livreur">👑</span>}<span className="cr-name">{r.name}</span><span className="cr-count num">{r.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(r.fees)}</strong></div>)}
+          <button type="button" className="cr-chip cr-total" title="Voir tous les livreurs" onClick={() => setOpen(true)}><span className="cr-name">Total ›</span><span className="cr-count num">{tot.count} <small>livr.</small></span><strong className="cr-fee num">{fmtAr(tot.fees)}</strong></button>
         </div>
       )}
       {open && <Modal title="Livreurs" onClose={() => setOpen(false)} wide>
