@@ -1536,3 +1536,7 @@ a.bell { text-decoration: none; }
 [data-theme='dark'] .cr-chip.cr-top { color: #3a2a00; }
 .sit-help summary { cursor: pointer; color: var(--brand); font-weight: 600; list-style: none; width: fit-content; }
 .sit-help summary::-webkit-details-marker { display: none; }
+/* Versement : détail des commandes d'un 1er / 2ème paiement */
+.pay-detail { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); text-align: left; font-size: 12px; display: grid; gap: 4px; min-width: 260px; }
+.pay-detail-row { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.pay-detail-total { border-top: 1px solid var(--line); padding-top: 4px; font-weight: 700; }
