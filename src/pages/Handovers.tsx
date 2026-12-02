@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { audit, currentUser, useCan, useCurrentUser } from '../lib/auth';
 import { get, save, useTable } from '../lib/db';
 import type { Courier, Order } from '../lib/orders';
+import { canEditPayDate } from '../lib/orders';
 import { fmtAr, parseNum, parseAr } from '../lib/catalog';
 import { addDays, today } from '../lib/money';
 import { cancelHandover, changedSince, gapDue, gapsBefore, handoverHistory, openGaps, pagesOfDay, repayGap, receiveHandover, sellerDay, sellersOfDay, type Handover, type PageDay, type PendingSale, type SellerDay } from '../lib/handovers';
@@ -454,6 +455,11 @@ function MobCell({ d, m }: { d: SellerDay; m: FixField }) {
   const [open, setOpen] = useState(false);
   const mob = m === 'mvola' || m === 'orange' || m === 'airtel';
   const old = mob ? d.mobOld.filter((x) => x.method === m) : [], n = old.reduce((t, x) => t + x.amount, 0);
+  // 1er / 2ème paiement : détail des commandes (double-clic sur la case ou lien « détail »).
+  const step = m === 'n1' ? 1 : m === 'n2' ? 2 : 0;
+  // Réservé au responsable (et au super-admin).
+  const items = step && canEditPayDate() ? (d.cashOldItems ?? []).filter((x) => x.step === step) : [];
+  const [det, setDet] = useState(false);
   const can = useCan(); useTable('moneyCounts');
   const [edit, setEdit] = useState(false), [val, setVal] = useState(''), [busy, setBusy] = useState(false);
   const calc = fixCalc(d, m), fix = mobFixOf(d.date, d.user.id, m);
@@ -484,14 +490,18 @@ function MobCell({ d, m }: { d: SellerDay; m: FixField }) {
     </td>
   );
   return (
-    <td className="t-num" onClick={(e) => e.stopPropagation()}>
+    <td className="t-num" onClick={(e) => e.stopPropagation()} onDoubleClick={items.length ? () => setDet(!det) : undefined} title={items.length ? 'Double-clic : voir le détail' : undefined} style={items.length ? { userSelect: 'none', cursor: 'pointer' } : undefined}>
       <div className="row" style={{ gap: 2, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
         {fix != null ? <strong>{fmtAr(fix)}</strong> : money(calc)}
         {can('handover.receive') && <IconButton icon="edit" label={`Corriger ${FIX_LABELS[m]} (${d.user.fullName})`} onClick={() => { setVal(String(Math.round(fix ?? calc))); setEdit(true); }} />}
+        {items.length > 0 && <IconButton icon={det ? 'chevronUp' : 'chevronDown'} label={`${det ? 'Masquer' : 'Voir'} le détail du ${FIX_LABELS[m]} (${d.user.fullName})`} onClick={() => setDet(!det)} />}
       </div>
       {fix != null && <div className="small muted">calculé {fmtAr(calc)} · <button type="button" className="link-btn small" disabled={busy} onClick={() => save(null)}>remettre</button></div>}
       {old.length > 0 && <div><button type="button" className="link-btn small" aria-expanded={open} onClick={() => setOpen(!open)}>règlements {fmtAr(n)}</button></div>}
       {open && <div className="small muted" style={{ whiteSpace: 'nowrap' }}>{old.map((x, i) => <div key={i}>{x.page} le {ddmmyy(x.day)} : {fmtAr(x.amount)}{x.number ? ` (${x.number})` : ''}</div>)}</div>}
+
+      {det && <div className="pay-detail">{items.map((x, i) => <div key={i} className="pay-detail-row"><span><a href={`#/commandes/${x.orderId}`} onClick={(e) => e.stopPropagation()}>{x.number || 'commande'}</a>{x.client ? ` · ${x.client}` : ''}<span className="muted"> · vente du {ddmmyy(x.day)}{x.by === 'livreur' ? ' · via livreur' : ''}</span></span><strong className="num">{fmtAr(x.amount)}</strong></div>)}
+        <div className="pay-detail-row pay-detail-total"><span>Total</span><strong className="num">{fmtAr(items.reduce((t, x) => t + x.amount, 0))}</strong></div></div>}
     </td>
   );
 }
