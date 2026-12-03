@@ -1597,3 +1597,21 @@ a.bell { text-decoration: none; }
 .trz-list.trz-3 .trz-rst { color: var(--brand); }
 .trz-list .trz-hd { padding: 0 2px 4px !important; border-bottom: 0 !important; }
 .trz-list .trz-hd em { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); text-align: right; min-width: 74px; }
+
+
+.summary-grid.g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .summary-grid.g5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .summary-grid.g5 { grid-template-columns: 1fr 1fr; } }
+.boostc { position: relative; overflow: hidden; display: grid; gap: 4px; align-content: start; text-align: left; font: inherit; border: 0; cursor: pointer; color: #fff;
+  background: radial-gradient(120% 140% at 100% 0%, #FF7AB6 0%, transparent 55%), linear-gradient(140deg, #8B5CF6, #5B3FD0); box-shadow: 0 8px 22px rgba(124, 77, 255, .28); }
+.boostc::after { content: ''; position: absolute; right: -30px; bottom: -30px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); pointer-events: none; }
+.boostc:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(124, 77, 255, .36); }
+.boostc-ic { position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 16px; }
+.boostc-l { font-size: 13px; font-weight: 600; color: rgba(255,255,255,.88); padding-right: 36px; }
+.boostc-v { font-size: 1.55rem; font-weight: 800; color: #fff; }
+.boostc-v.is-neg { color: #FFD3D3; }
+.boostc-f { font-size: 12px; color: rgba(255,255,255,.88); }
+.card.stat.boostc { padding: 16px 18px; }
+.stat-grid .card.stat.boostc { padding: 16px 18px; }
+.stat-grid .card.stat.boostc::before { display: none; }
+.stat-grid .card.stat.boostc::after { content: ''; left: auto; top: auto; right: -30px; bottom: -30px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); transform: none; }

@@ -21,6 +21,8 @@ import { daySynthesis } from '../lib/synthesis';
 import type { Courier, PayMethod } from '../lib/orders';
 import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
 import { useMeta, useTable } from '../lib/db';
+import { allDeltas } from '../lib/boosts';
+import { usdRate } from '../lib/payouts';
 import type { Order } from '../lib/orders';
 import { isPickupZone, isWalkIn } from '../lib/orders';
 import { MyDeliveriesPage } from './MyDeliveries';
@@ -80,7 +82,7 @@ function Board() {
       )}
 
       {/* Ordre de l'accueil : résumé, dépenses et bénéfice (+ graphique), trésorerie et stock, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
-      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
+      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <>{me.roleId === 'role-manager' && <ManagerSummary />}<SellerBoard name={me.fullName} /></> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
       {/* Accueil du super admin : sans les tuiles Commandes ni Caisse du jour. */}
       {!mgr && can('orders.create') && <OrdersState />}
@@ -183,6 +185,9 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const [period, setPeriod] = usePeriod();
   const [showExp, setShowExp] = useState(false);
   const from = period.from ?? '2000-01-01', to = period.to ?? todayYmd();
+  // Boost Facebook de la période (dépense du jour saisie dans Boosts, convertie en ariary) : même calcul que le rapport au patron.
+  const boostAr = useBoostAr(from, to);
+  const seeBoost = canSeeBoostProfit(useMe().roleId);
   const lines = useMemo(() => salesLedger(from, to), [from, to, orders, moves]);
   const k = kpis(lines, from, to);
   const prev = previousPeriod(from, to);
@@ -217,11 +222,12 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         <div><h2>Résumé</h2><p className="small muted">{periodLabel}</p></div>
         <div className="summary-tools"><PeriodPicker value={period} onChange={setPeriod} />{can('reports.view') && <a className="link-btn summary-link" href="#/rapports/patron">Rapport au patron ›</a>}</div>
       </div>
-      <div className="summary-grid">
+      <div className={`summary-grid ${seeBoost ? 'g5' : ''}`}>
         <div className="sm-cell"><span className="sm-label">Chiffre d’affaires</span><strong className="sm-value num">{fmtAr(k.revenue)}</strong><span className="sm-delta"><Delta cur={k.revenue} prev={kp.revenue} /></span></div>
         <button type="button" className="sm-cell sm-click" title="Voir le détail des dépenses" onClick={() => setShowExp(true)}><span className="sm-label">Dépenses <span className="sm-see">voir ›</span></span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></button>
         <div className="sm-cell"><span className="sm-label">Reste <span className="muted">(CA − dépenses)</span></span><strong className={`sm-value num ${k.revenue - k.expenses < 0 ? 'neg' : ''}`}>{fmtAr(k.revenue - k.expenses)}</strong><span className="sm-delta"><Delta cur={k.revenue - k.expenses} prev={kp.revenue - kp.expenses} /></span></div>
-        {cost && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
+        {(cost || seeBoost) && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
+        {seeBoost && <BoostProfitCell value={k.gross - boostAr} cost={k.cost} boost={boostAr} />}
       </div>
       {showExp && <ExpenseList from={from} to={to} label={periodLabel} onClose={() => setShowExp(false)} />}
     </section>
@@ -296,6 +302,25 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   );
 }
 
+/** Bénéfice après boost : visible par le super admin, l'admin et le responsable seulement. */
+const canSeeBoostProfit = (roleId?: string) => ['role-superadmin', 'role-admin', 'role-manager'].includes(roleId ?? '');
+/** Boost Facebook d'une période en ariary (dépense du jour saisie dans Boosts × taux) : même calcul que le rapport au patron. */
+function useBoostAr(from: string, to: string) {
+  const readings = useTable('boostReadings'); useTable('boosts');
+  return useMemo(() => allDeltas().filter((x) => x.r.date >= from && x.r.date <= to).reduce((t, x) => t + x.spend, 0) * usdRate(), [from, to, readings]);
+}
+/** Case « Bénéfice après boost » : le calcul reste caché, il s'affiche au clic. */
+function BoostProfitCell({ value, cost, boost, card }: { value: number; cost: number; boost: number; card?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <button type="button" className={`${card ? 'card stat' : 'sm-cell'} boostc`} aria-expanded={open} onClick={() => setOpen(!open)} title="Voir le calcul">
+      <span className="boostc-ic" aria-hidden="true">🚀</span>
+      <span className="boostc-l">Bénéfice après boost</span>
+      <strong className={`boostc-v num ${value < 0 ? 'is-neg' : ''}`}>{fmtAr(value)}</strong>
+      {open && <span className="boostc-f">CA − prix d’achat ({fmtAr(cost)}) − boost ({fmtAr(boost)})</span>}
+    </button>
+  );
+}
 const ACCOUNT_OF: Record<PayMethod, AccountId> = { cash: 'cash', mvola: 'mvola', orange: 'orange', airtel: 'airtel', card: 'card' };
 /** Trésorerie avec sa propre période (Aujourd'hui par défaut) : le chiffre d'affaires de la période réparti selon
  *  où se trouve l'argent (compte de la boutique, chez le livreur, pas encore payé). Total = CA : une commande
@@ -490,7 +515,8 @@ function SellerBoard({ name }: { name: string }) {
   const pts = series(lines, from, to, bucketFor(from, to));
   return (
     <>
-      <div className="card"><PeriodPicker value={period} onChange={setPeriod} /></div>
+      {/* Le responsable a déjà la période dans le Résumé (même période partagée). */}
+      {useMe().roleId !== 'role-manager' && <div className="card"><PeriodPicker value={period} onChange={setPeriod} /></div>}
       <div className="stat-grid">
         <div className="card stat"><span className="small muted">{scope.strict ? 'Ventes de mes pages' : 'Mes ventes'}</span><strong className="stat-value num">{k.orders}</strong><span className="small muted">{k.shopOrders} sur place · {k.onlineOrders} en ligne</span></div>
         <div className="card stat"><span className="small muted">Montant vendu</span><strong className="stat-value num">{fmtAr(k.revenue)}</strong></div>
