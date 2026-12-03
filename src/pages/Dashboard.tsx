@@ -63,7 +63,7 @@ function Board() {
   ].filter((s) => can(s.perm));
   const doneCount = steps.filter((s) => s.done).length;
 
-  const mgr = can('reports.view') || can('treasury.view');
+  const mgr = me.roleId === 'role-superadmin'; // super admin seulement
   return (
     <>
       <PageHead title={`${hello}, ${me.fullName.split(' ')[0]}`} subtitle={<span style={{ textTransform: 'capitalize' }}>{today}</span>} />
@@ -82,7 +82,7 @@ function Board() {
       {/* Ordre de l'accueil : résumé, dépenses et bénéfice (+ graphique), trésorerie et stock, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
       {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
-      {/* Accueil des gérants (super admin, admin, propriétaire) : sans les tuiles Commandes ni Caisse du jour. */}
+      {/* Accueil du super admin : sans les tuiles Commandes ni Caisse du jour. */}
       {!mgr && can('orders.create') && <OrdersState />}
       {!mgr && can('cashday.use') && (
         <div className="card row-between daycash-shortcut">
