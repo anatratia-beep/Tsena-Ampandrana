@@ -17,6 +17,7 @@ import { sentReport } from './dayReport';
 import { isPageSeller, orderPagesOf, productPage, userPages } from './scope';
 import { currentUser, managesOwnPassword } from './auth';
 import { fmtAr } from './catalog';
+import { CHANGELOG } from './changelog';
 import { allPages, boostDues, boostOwners, deadlineText, pageName } from './boosts';
 
 export type Level = 'urgent' | 'important' | 'info';
@@ -61,6 +62,7 @@ export function useNotifications() {
   const snoozes = useMeta<Snoozes>('notifSnooze', {});
   const hidden = useMeta<Hidden>('notifHidden', {});
   const reportSent = useMeta<Record<string, string>>('reportSent', {});
+  const upd = useMeta<{ build: string; since: string; at: string } | null>('updateNotice', null);
   const lastFile = useMeta<string | null>('lastFileBackup', null); const lastCloud = useMeta<string | null>('lastCloudBackup', null);
   // Le temps passe : les charges « à telle heure » apparaissent sans autre changement (rafraîchi chaque minute par le composant).
   const minute = Math.floor(Date.now() / 60000);
@@ -156,9 +158,26 @@ export function useNotifications() {
       const what = [me0.mustChangePassword ? 'mot de passe provisoire' : '', !me0.secretAnswerHash ? 'question secrète' : ''].filter(Boolean).join(' et ');
       out.push({ id: 'compte', level: 'info', title: `Mon compte : ${what} à régler`, text: `${me0.mustChangePassword ? 'Votre compte utilise encore le mot de passe provisoire. ' : ''}${!me0.secretAnswerHash ? 'Aucune question secrète n’est définie.' : ''}`.trim(), href: '#/compte' });
     }
+    // Logiciel mis à jour : notification (tombe 3 s) gardée 2 jours dans la page Notifications.
+    if (upd && Date.now() - new Date(upd.at).getTime() < 2 * 86400_000) {
+      const d = new Date(upd.build); const news = CHANGELOG.filter((r) => r.date >= upd.since).flatMap((r) => r.items);
+      out.push({ id: `maj:${upd.build}`, level: 'info', title: `Logiciel mis à jour${isNaN(+d) ? '' : ` — version du ${d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`}`, text: `Vos données n’ont pas changé.${news.length ? ` Nouveautés : ${news.slice(0, 3).join(' · ')}` : ''}` });
+    }
     const rank: Record<Level, number> = { urgent: 0, important: 1, info: 2 };
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
-  }, [orders, moves, recs, products, sm, conflicts, payouts, prospects, couriers, settles, auditRows, readings, boostsT, dayReps, reportSent, lastFile, lastCloud, minute, users]);
+  }, [orders, moves, recs, products, sm, conflicts, payouts, prospects, couriers, settles, auditRows, readings, boostsT, dayReps, reportSent, lastFile, lastCloud, minute, users, upd]);
   const now = new Date().toISOString();
   return list.filter((n) => !hidden[notifSig(n)]).map((n) => ({ ...n, until: snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
+}
+
+/** Historique des notifications (sur cet appareil) : chaque notification est notée la 1re fois qu'elle apparaît. */
+export interface NotifLog { sig: string; id: string; level: Level; title: string; text?: string; href?: string; at: string }
+export function logNotifs(list: Notif[]) {
+  const cur = getMeta<NotifLog[]>('notifLog', []);
+  const seen = new Set(cur.map((x) => x.sig));
+  const fresh = list.filter((n) => !seen.has(notifSig(n)));
+  if (!fresh.length) return;
+  const at = new Date().toISOString();
+  const add = fresh.map((n) => ({ sig: notifSig(n), id: n.id, level: n.level, title: n.title, text: n.text, href: n.href, at }));
+  return setMeta('notifLog', [...add, ...cur].slice(0, 1500));
 }

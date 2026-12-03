@@ -242,26 +242,18 @@ function Shell() {
   );
 }
 
-/** Après une mise à jour : bandeau « Logiciel mis à jour » avec la date et les nouveautés (une fois par version). */
+/** Après une mise à jour : plus de bandeau. On note la mise à jour ; elle devient une notification « Logiciel mis à jour »
+ *  qui tombe 3 secondes puis reste dans la page Notifications (2 jours). */
 function UpdatedBanner() {
   const seen = useMeta<string | null>('seenBuild', null);
   // Appareil déjà utilisé avant cette version (journal non vide) : on annonce la mise à jour, même sans version notée.
   const [first] = useState(() => getMeta<string | null>('seenBuild', null) ?? (all('audit').length > 3 ? '2026-10-12' : null));
-  useEffect(() => { if (!seen && !first) void setMeta('seenBuild', __BUILD_DATE__); }, [seen, first]);
-  if (!first || seen === __BUILD_DATE__) return null;
-  const since = first.slice(0, 10);
-  const news = CHANGELOG.filter((r) => r.date >= since).flatMap((r) => r.items);
-  return (
-    <div className="notice notice-ok updated-banner" role="status">
-      <Icon name="check" />
-      <div style={{ flex: 1 }} className="stack-s">
-        <strong>Logiciel mis à jour — version du {new Date(__BUILD_DATE__).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong>
-        {news.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{news.slice(0, 8).map((n) => <li key={n}>{n}</li>)}</ul>}
-        <span className="small muted">Vos données n’ont pas changé.</span>
-      </div>
-      <Button variant="ghost" onClick={() => { void setMeta('seenBuild', __BUILD_DATE__); }}>Compris</Button>
-    </div>
-  );
+  useEffect(() => {
+    if (seen === __BUILD_DATE__) return;
+    if (first) void setMeta('updateNotice', { build: __BUILD_DATE__, since: first.slice(0, 10), at: new Date().toISOString() });
+    void setMeta('seenBuild', __BUILD_DATE__);
+  }, [seen, first]);
+  return null;
 }
 
 /**
