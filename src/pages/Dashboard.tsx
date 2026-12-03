@@ -82,7 +82,7 @@ function Board() {
       )}
 
       {/* Ordre de l'accueil : résumé, dépenses et bénéfice (+ graphique), trésorerie et stock, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
-      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
+      {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <>{me.roleId === 'role-manager' && <ManagerSummary />}<SellerBoard name={me.fullName} /></> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
       {/* Accueil du super admin : sans les tuiles Commandes ni Caisse du jour. */}
       {!mgr && can('orders.create') && <OrdersState />}
@@ -226,7 +226,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         <div className="sm-cell"><span className="sm-label">Chiffre d’affaires</span><strong className="sm-value num">{fmtAr(k.revenue)}</strong><span className="sm-delta"><Delta cur={k.revenue} prev={kp.revenue} /></span></div>
         <button type="button" className="sm-cell sm-click" title="Voir le détail des dépenses" onClick={() => setShowExp(true)}><span className="sm-label">Dépenses <span className="sm-see">voir ›</span></span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></button>
         <div className="sm-cell"><span className="sm-label">Reste <span className="muted">(CA − dépenses)</span></span><strong className={`sm-value num ${k.revenue - k.expenses < 0 ? 'neg' : ''}`}>{fmtAr(k.revenue - k.expenses)}</strong><span className="sm-delta"><Delta cur={k.revenue - k.expenses} prev={kp.revenue - kp.expenses} /></span></div>
-        {cost && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
+        {(cost || seeBoost) && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
         {seeBoost && <BoostProfitCell value={k.gross - boostAr} cost={k.cost} boost={boostAr} />}
       </div>
       {showExp && <ExpenseList from={from} to={to} label={periodLabel} onClose={() => setShowExp(false)} />}
@@ -513,15 +513,11 @@ function SellerBoard({ name }: { name: string }) {
   const lines = useMemo(() => salesLedger(from, to).filter((l) => (scope.strict ? scope.page(rootOf(l.categoryId)) : l.userName === name)), [from, to, orders, name, scope.strict, scope.pages.join()]);
   const k = kpis(lines);
   const pts = series(lines, from, to, bucketFor(from, to));
-  // Responsable : bénéfice après boost de toute la boutique sur la période.
-  const seeBoost = canSeeBoostProfit(useMe().roleId);
-  const boostAr = useBoostAr(from, to);
-  const shop = useMemo(() => (seeBoost ? kpis(salesLedger(from, to)) : null), [seeBoost, from, to, orders]);
   return (
     <>
-      <div className="card"><PeriodPicker value={period} onChange={setPeriod} /></div>
+      {/* Le responsable a déjà la période dans le Résumé (même période partagée). */}
+      {useMe().roleId !== 'role-manager' && <div className="card"><PeriodPicker value={period} onChange={setPeriod} /></div>}
       <div className="stat-grid">
-        {shop && <BoostProfitCell value={shop.gross - boostAr} cost={shop.cost} boost={boostAr} card />}
         <div className="card stat"><span className="small muted">{scope.strict ? 'Ventes de mes pages' : 'Mes ventes'}</span><strong className="stat-value num">{k.orders}</strong><span className="small muted">{k.shopOrders} sur place · {k.onlineOrders} en ligne</span></div>
         <div className="card stat"><span className="small muted">Montant vendu</span><strong className="stat-value num">{fmtAr(k.revenue)}</strong></div>
         <div className="card stat"><span className="small muted">Pièces</span><strong className="stat-value num">{k.pieces}</strong></div>
