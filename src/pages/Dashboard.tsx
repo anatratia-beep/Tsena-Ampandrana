@@ -263,7 +263,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   if (part === 'treasury') return (
     <div className="grid-2" style={{ alignItems: 'start' }}>
         {can('treasury.view') && (
-          <TreasuryDay from={from} to={to} />
+          <TreasuryDay />
         )}
         <div className="card stack-s">
           <h2>Stock et arrivages</h2>
@@ -294,11 +294,12 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   );
 }
 
-/** Trésorerie de la période choisie (Aujourd'hui par défaut) : argent des ventes entré sur chaque compte
+/** Trésorerie avec sa propre période (Aujourd'hui par défaut) : argent des ventes entré sur chaque compte
  *  (paiements reçus en boutique + versements des livreurs) et ce que les livreurs doivent encore verser
  *  sur les commandes parties pendant la période. */
-function TreasuryDay({ from, to }: { from: string; to: string }) {
-  const today = todayYmd(); const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
+function TreasuryDay() {
+  const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today'));
+  const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
   const { rows, due } = useMemo(() => {
     const m = new Map<AccountId, number>();
     for (const f of flows(from, to)) {
@@ -320,14 +321,15 @@ function TreasuryDay({ from, to }: { from: string; to: string }) {
   const when = from === to ? (to === today ? 'aujourd’hui' : `le ${fmtD(to)}`) : `du ${fmtD(from)} au ${fmtD(to)}`;
   const tot = rows.reduce((t, r) => t + r.v, 0) + due;
   return (
-    <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
-      <h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entrée {when}</span></h2>
+    <div className="card stack-s">
+      <div className="row-between"><h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entrée {when}</span></h2><PeriodPicker value={per} onChange={setPer} idp="tr" /></div>
       <table className="kv-table"><tbody>
         {rows.map((r) => <tr key={r.a}><td>{ACCOUNTS[r.a]}</td><td className={r.v < 0 ? 'neg' : ''}>{fmtAr(r.v)}</td></tr>)}
         <tr><td>À verser par les livreurs <span className="small muted">(commandes {from === to && to === today ? 'du jour' : 'de la période'} impayées)</span></td><td>{fmtAr(due)}</td></tr>
         <tr className="total"><td>Total</td><td>{fmtAr(tot)}</td></tr>
       </tbody></table>
-    </a>
+      <a className="small" href="#/tresorerie">Voir la trésorerie ›</a>
+    </div>
   );
 }
 
