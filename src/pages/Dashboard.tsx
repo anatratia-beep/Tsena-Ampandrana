@@ -10,7 +10,7 @@ import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
 import { addDays, mondayOf } from '../lib/money';
-import { ACCOUNTS, courierBalance, deliveryNet, flows, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
+import { ACCOUNTS, courierBalance, today as todayYmd, type AccountId, type CashMove, type CourierSettlement, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart, CompareChart, type Pair } from '../ui/chart';
@@ -294,39 +294,49 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   );
 }
 
-/** Trésorerie avec sa propre période (Aujourd'hui par défaut) : argent des ventes entré sur chaque compte
- *  (paiements reçus en boutique + versements des livreurs) et ce que les livreurs doivent encore verser
- *  sur les commandes parties pendant la période. */
+/** Trésorerie avec sa propre période (Aujourd'hui par défaut) : le chiffre d'affaires de la période réparti selon
+ *  où se trouve l'argent (compte de la boutique, chez le livreur, pas encore payé). Total = CA : une commande
+ *  annulée ou retournée disparaît d'elle-même. */
 function TreasuryDay() {
   const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today'));
   const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
-  const { rows, due } = useMemo(() => {
-    const m = new Map<AccountId, number>();
-    for (const f of flows(from, to)) {
-      if (!f.orderId && f.move?.type !== 'courier_settlement') continue;
-      m.set(f.account, (m.get(f.account) ?? 0) + f.amount);
-    }
-    let due = 0;
-    for (const o of orders) {
-      if (!o.courierId || !o.dispatchedAt || o.courierSettledAt || o.status === 'cancelled' || isPickupZone(o.zoneId)) continue;
-      const d = dayOf(o.dispatchedAt); if (d < from || d > to) continue;
-      due += deliveryNet(o).net;
+  const sets = useTable<CourierSettlement>('courierSettlements');
+  const { rows, due, rest, ca } = useMemo(() => {
+    // Chiffre d'affaires de la période, commande par commande (annulations et retours déjà déduits).
+    const byOrder = new Map<string, { o: Order; r: number }>();
+    for (const l of salesLedger(from, to)) { const x = byOrder.get(l.order.id) ?? { o: l.order, r: 0 }; x.r += l.amount; byOrder.set(l.order.id, x); }
+    const setAcc = new Map<string, AccountId>();
+    for (const st of sets) for (const id of st.orderIds || []) setAcc.set(id, st.account);
+    const m = new Map<AccountId, number>(); let due = 0, rest = 0, ca = 0;
+    const add = (k: AccountId | 'due' | 'rest', v: number) => { if (k === 'due') due += v; else if (k === 'rest') rest += v; else m.set(k, (m.get(k) ?? 0) + v); };
+    for (const { o, r } of byOrder.values()) {
+      ca += r;
+      // Où se trouve l'argent de cette commande : réparti au prorata de ce qui a été payé.
+      const parts = new Map<AccountId | 'due', number>();
+      for (const p of o.payments || []) {
+        const k: AccountId | 'due' = p.receivedBy === 'shop' ? (p.method as AccountId) : o.courierSettledAt ? setAcc.get(o.id) ?? 'cash' : 'due';
+        parts.set(k, (parts.get(k) ?? 0) + p.amount);
+      }
+      const paid = [...parts.values()].reduce((t, v) => t + v, 0);
+      if (paid <= 0) { add(o.courierId && o.dispatchedAt && !o.courierSettledAt && !isPickupZone(o.zoneId) ? 'due' : 'rest', r); continue; }
+      let left = r; const ks = [...parts.keys()];
+      ks.forEach((k, i) => { const v = i === ks.length - 1 ? left : Math.round((r * parts.get(k)!) / paid); left -= v; add(k, v); });
     }
     const rows = (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
       .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
       .map((a) => ({ a, v: m.get(a) ?? 0 }));
-    return { rows, due };
-  }, [from, to, orders, moves]);
+    return { rows, due, rest, ca };
+  }, [from, to, orders, moves, sets]);
   const fmtD = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   const when = from === to ? (to === today ? 'aujourd’hui' : `le ${fmtD(to)}`) : `du ${fmtD(from)} au ${fmtD(to)}`;
-  const tot = rows.reduce((t, r) => t + r.v, 0) + due;
   return (
     <div className="card stack-s">
       <div className="row-between"><h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entrée {when}</span></h2><PeriodPicker value={per} onChange={setPer} idp="tr" /></div>
       <table className="kv-table"><tbody>
         {rows.map((r) => <tr key={r.a}><td>{ACCOUNTS[r.a]}</td><td className={r.v < 0 ? 'neg' : ''}>{fmtAr(r.v)}</td></tr>)}
-        <tr><td>À verser par les livreurs <span className="small muted">(commandes {from === to && to === today ? 'du jour' : 'de la période'} impayées)</span></td><td>{fmtAr(due)}</td></tr>
-        <tr className="total"><td>Total</td><td>{fmtAr(tot)}</td></tr>
+        <tr><td>À verser par les livreurs <span className="small muted">(commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées)</span></td><td>{fmtAr(due)}</td></tr>
+        {Math.round(rest) !== 0 && <tr><td>Pas encore payé par le client</td><td>{fmtAr(rest)}</td></tr>}
+        <tr className="total"><td>Total = chiffre d’affaires</td><td>{fmtAr(ca)}</td></tr>
       </tbody></table>
       <a className="small" href="#/tresorerie">Voir la trésorerie ›</a>
     </div>
