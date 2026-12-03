@@ -349,25 +349,20 @@ function TreasuryDay() {
         <h2>Trésorerie</h2>
         <PeriodPicker value={per} onChange={setPer} idp="tr" />
       </div>
-      <ul className="trz-list">
-        {rows.map((r) => <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>)}
+      <ul className={`trz-list ${showOut ? 'trz-3' : ''}`}>
+        {showOut && <li className="trz-hd"><i /><span /><em>Entré</em><em>Sorti</em><em>Reste</em></li>}
+        {rows.map((r) => {
+          const o = outBy.get(r.a) ?? 0;
+          return showOut
+            ? <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{({ cash: 'Espèces', orange: 'Orange', airtel: 'Airtel' } as Partial<Record<AccountId, string>>)[r.a] ?? ACCOUNTS[r.a]}</span><b className="num">{fmtAr(r.v)}</b><b className="num neg">{o ? `− ${fmtAr(o)}` : '—'}</b><b className={`num trz-rst ${r.v - o < 0 ? 'neg' : ''}`}>{fmtAr(r.v - o)}</b></li>
+            : <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>;
+        })}
         <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>
         {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
       <button type="button" className="trz-exp" aria-expanded={showOut} onClick={() => setShowOut(!showOut)} title="Voir les sorties par compte"><span>− Dépenses <em className="trz-i">{showOut ? '▴' : '▾'}</em></span><b className="num">{exp ? `− ${fmtAr(exp)}` : fmtAr(0)}</b></button>
-      {showOut && (
-        <div className="trz-out">
-          <div className="trz-out-h">Sorties par compte</div>
-          <ul className="trz-list">
-            {(['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[]).filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || outBy.get(a)).map((a) => (
-              <li key={a}><i className={`trz-dot trz-${a}`} /><span>{ACCOUNTS[a]}</span><b className="num neg">{outBy.get(a) ? `− ${fmtAr(outBy.get(a)!)}` : fmtAr(0)}</b></li>
-            ))}
-          </ul>
-          <div className="trz-out-total"><span>Total sorties</span><b className="num">− {fmtAr(exp)}</b></div>
-          <button type="button" className="link-btn small" onClick={() => setShowExp(true)}>Voir le détail des dépenses ›</button>
-        </div>
-      )}
+      {showOut && <button type="button" className="link-btn small" style={{ alignSelf: 'flex-start' }} onClick={() => setShowExp(true)}>Voir le détail des dépenses ›</button>}
       <div className={`trz-net ${ca - exp < 0 ? 'is-neg' : ''}`}><span>RESTE</span><b className="num">{fmtAr(ca - exp)}</b></div>
       {showExp && <ExpenseList from={from} to={to} label={from === to ? (to === today ? "aujourd’hui" : new Date(`${to}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })) : `du ${from.split("-").reverse().join("/")} au ${to.split("-").reverse().join("/")}`} onClose={() => setShowExp(false)} />}
       <a className="small trz-link" href="#/tresorerie">Voir la trésorerie ›</a>
