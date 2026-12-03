@@ -169,3 +169,15 @@ export function useNotifications() {
   const now = new Date().toISOString();
   return list.filter((n) => !hidden[notifSig(n)]).map((n) => ({ ...n, until: snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
 }
+
+/** Historique des notifications (sur cet appareil) : chaque notification est notée la 1re fois qu'elle apparaît. */
+export interface NotifLog { sig: string; id: string; level: Level; title: string; text?: string; href?: string; at: string }
+export function logNotifs(list: Notif[]) {
+  const cur = getMeta<NotifLog[]>('notifLog', []);
+  const seen = new Set(cur.map((x) => x.sig));
+  const fresh = list.filter((n) => !seen.has(notifSig(n)));
+  if (!fresh.length) return;
+  const at = new Date().toISOString();
+  const add = fresh.map((n) => ({ sig: notifSig(n), id: n.id, level: n.level, title: n.title, text: n.text, href: n.href, at }));
+  return setMeta('notifLog', [...add, ...cur].slice(0, 1500));
+}

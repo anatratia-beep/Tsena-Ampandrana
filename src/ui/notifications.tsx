@@ -2,7 +2,8 @@
 // « Notifications » avec la liste complète (actives, reportées, masquées).
 // × = « plus tard » : la notification revient après 1 h (urgente), 2 h (importante) ou 5 h (information).
 import { useEffect, useState } from 'react';
-import { LEVEL_LABEL, SNOOZE_H, hideNotif, hiddenNotifs, snooze, snoozeTomorrow, unhideNotif, unsnooze, useNotifications, notifSig, type Notif } from '../lib/notify';
+import { LEVEL_LABEL, SNOOZE_H, hideNotif, hiddenNotifs, snooze, snoozeTomorrow, unhideNotif, unsnooze, useNotifications, notifSig, logNotifs, type Notif, type NotifLog } from '../lib/notify';
+import { PeriodPicker, defaultPeriod, inPeriod, type Period } from './period';
 import { useMeta } from '../lib/db';
 import { PayDue } from '../pages/Expenses';
 import { Button, IconButton, PageHead } from './kit';
@@ -69,6 +70,7 @@ export function NotifBar() {
   const key = list.map(notifSig).join('~');
   const [show, setShow] = useState<Notif[]>([]);
   useEffect(() => {
+    void logNotifs(list);
     const fresh = list.filter((n) => !toasted.has(notifSig(n)));
     if (!fresh.length) return;
     fresh.forEach((n) => toasted.add(notifSig(n)));
@@ -131,7 +133,43 @@ export function NotificationsPage() {
           ))}</ul>}
         </div>
       )}
+      <NotifHistory />
       {pay?.due && <PayDue d={pay.due} onClose={() => setPay(null)} />}
+    </div>
+  );
+}
+
+/** Historique : toutes les notifications reçues sur cet appareil, par période (cette semaine par défaut) + recherche. */
+function NotifHistory() {
+  const log = useMeta<NotifLog[]>('notifLog', []);
+  const [period, setPeriod] = useState<Period>(() => defaultPeriod('week'));
+  const [q, setQ] = useState('');
+  const words = q.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
+  const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const rows = log.filter((x) => inPeriod(x.at, period) && words.every((w) => norm(`${x.title} ${x.text ?? ''}`).includes(w)));
+  // Regroupées par jour.
+  const days = new Map<string, NotifLog[]>();
+  for (const x of rows) { const d = new Date(x.at).toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }); if (!days.has(d)) days.set(d, []); days.get(d)!.push(x); }
+  return (
+    <div className="card stack-s notif-history">
+      <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <h2>Historique <span className="small muted">({rows.length})</span></h2>
+        <PeriodPicker value={period} onChange={setPeriod} idp="nh" />
+      </div>
+      <label className="nh-search"><Icon name="search" size={18} /><input type="search" placeholder="Rechercher une notification (ex. boost, stock, sauvegarde…)" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      {rows.length === 0 ? <p className="small muted">Aucune notification {q ? 'trouvée' : 'sur cette période'}.</p> :
+        [...days].map(([d, xs]) => (
+          <div key={d} className="stack-s">
+            <h4 className="nh-day">{d}</h4>
+            {xs.map((x) => (
+              <a key={x.sig + x.at} className={`nh-item notif-${x.level}`} href={x.href ?? '#/notifications'}>
+                <span className="nh-time">{new Date(x.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                <span className="notif-main"><strong>{x.title}</strong>{x.text && <span className="small muted">{x.text}</span>}</span>
+                <span className={`nh-lv nh-lv-${x.level}`}>{LEVEL_LABEL[x.level]}</span>
+              </a>
+            ))}
+          </div>
+        ))}
     </div>
   );
 }

@@ -1642,3 +1642,12 @@ a.bell { text-decoration: none; }
   background: linear-gradient(140deg, #8B5CF6, #5B3FD0); box-shadow: 0 4px 12px rgba(124, 77, 255, .25); }
 .btn.cmp-toggle:hover { color: #fff; filter: brightness(1.08); }
 .btn.cmp-toggle[aria-expanded="true"] { background: #EFEAFE; color: #5B3FD0; box-shadow: none; }
+/* Notifications : historique par période + recherche. */
+.nh-search { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 14px; background: #F4F0FF; border: 1px solid #E2D9FF; color: #5B3FD0; }
+.nh-search input { flex: 1; border: 0; background: transparent; font: inherit; outline: none; min-width: 0; color: var(--ink, #1c1830); }
+.nh-day { margin: 8px 0 0; font-size: 13px; text-transform: capitalize; color: var(--muted, #6b6b80); }
+.nh-item { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid #EEEAF8; text-decoration: none; color: inherit; border-left: 4px solid #B9A6F5; }
+.nh-item.notif-urgent { border-left-color: #E5484D; } .nh-item.notif-important { border-left-color: #F5A524; }
+.nh-time { font-size: 12px; color: var(--muted, #6b6b80); min-width: 42px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.nh-lv { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #EFEAFE; color: #5B3FD0; white-space: nowrap; }
+.nh-lv-urgent { background: #FDE6E8; color: #C62835; } .nh-lv-important { background: #FFF2DC; color: #A1650B; }
