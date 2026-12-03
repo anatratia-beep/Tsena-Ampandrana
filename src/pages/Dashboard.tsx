@@ -567,7 +567,7 @@ function SituationCard({ from: f, to: t, foldable }: { from?: string; to?: strin
   const grp = (k: string) => ['gross', 'cancel', 'rep'].includes(k) ? 'cmd' : k === 'sales' ? 'sales' : ['rest', 'exch'].includes(k) ? 'rest' : 'paid';
   const CHIP: Record<string, string> = { cash: 'bw-cash', mvola: 'bw-mvola', orange: 'bw-orange', airtel: 'sit-airtel', card: 'sit-card' };
   const pageCell = (r: PageSit, label?: string) => <th scope="row" className="sit-page">{r.id === '_' && !label
-    ? <a className="sit-name sit-nopage" href="#/commandes/sanspage" title="Voir les commandes sans page">{r.name} ›</a>
+    ? <a className="sit-name sit-nopage" href="#/commandes/sanspage" title="Voir les commandes sans page">{r.name}</a>
     : <span className="sit-name">{label ?? r.name}</span>}</th>;
   return (
     <div className="card card-flush situation-card">

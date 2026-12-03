@@ -12,6 +12,7 @@ import { canEditPayDate, isWalkIn, linePrice, type Order, type OrderLine, type P
 import type { Purchase, Reception } from './purchases';
 import type { PurchaseStatus } from './catalog';
 import { pointBefore } from './restorePoints';
+import { variantPage } from './scope';
 
 /** Statut d'un achat après annulation d'une réception. */
 function statusAfterReceptionLines(prev: PurchaseStatus, lines: Purchase['lines']): PurchaseStatus {
@@ -165,6 +166,28 @@ export async function swapLineVariant(o: Order, lineId: string, variantId: strin
   ]);
   await save('orders', { id: o.id, lines: o.lines.map((x) => (x.id === lineId ? { ...x, variantId } : x)), events: [...(o.events || []), { at, text, user: u?.fullName }] });
   await audit('Article changé', `${o.number} — ${text}`, 'orders', o.id, 'high');
+}
+
+/** Responsable / super admin : article « Sans page » (produit sans page ou supprimé) → on le remplace par le vrai article
+ *  du catalogue. Le prix de la vente ne change pas (total, paiements identiques) ; la vente passe sur la page du nouvel
+ *  article ; le stock suit (l'ancien revient, le nouveau sort) pour la quantité déjà sortie. */
+export async function relinkNoPageLine(o: Order, lineId: string, variantId: string, reason: string) {
+  if (!canEditPayDate()) throw new Error('Seuls le Responsable et le super admin peuvent faire ce changement.');
+  const l = o.lines.find((x) => x.id === lineId);
+  if (!l || l.isChoice || o.status === 'cancelled') throw new Error('Cet article ne peut pas être changé ici.');
+  if (variantPage(l.variantId)) throw new Error('Cet article a déjà une page.');
+  if (!variantPage(variantId)) throw new Error('Choisissez un article qui a une page.');
+  assertOpenAt(isWalkIn(o) ? o.createdAt : o.dispatchedAt || o.createdAt, "Changement d'article");
+  const out = Math.min(l.qty, Math.max(0, -(netMoves('order', o.id).get(l.variantId) ?? 0)));
+  const at = bizNow(); const u = currentUser();
+  const name = (id: string) => { const v = get<Variant>('variants', id); const p = v && get<Product>('products', v.productId); return `${p?.name ?? 'Article supprimé'} ${variantLabel(v)}`.trim(); };
+  const text = `Article sans page remplacé : ${name(l.variantId)} → ${name(variantId)} (× ${l.qty}, prix inchangé)${reason.trim() ? ` — ${reason.trim()}` : ''}`;
+  if (out > 0) await addMoves([
+    { variantId: l.variantId, qty: out, type: 'return', refType: 'order', refId: o.id, reason: `${o.number} : article sans page remplacé`, at },
+    { variantId, qty: -out, type: 'sale', refType: 'order', refId: o.id, reason: `${o.number} : article sans page remplacé`, at },
+  ]);
+  await save('orders', { id: o.id, lines: o.lines.map((x) => (x.id === lineId ? { ...x, variantId } : x)), events: [...(o.events || []), { at, text, user: u?.fullName }] });
+  await audit('Article sans page remplacé', `${o.number} — ${text}`, 'orders', o.id, 'high');
 }
 
 /** Responsable : corrige le prix d'un article d'une vente déjà enregistrée (prix de gros coché par erreur, prix mal saisi).
