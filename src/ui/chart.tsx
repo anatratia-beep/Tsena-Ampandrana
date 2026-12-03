@@ -87,7 +87,8 @@ export function CompareChart({ pairs, format, title, aLabel, bLabel, height = 22
     ro.observe(el); setW(el.clientWidth || 600);
     return () => ro.disconnect();
   }, []);
-  const left = 52, right = 8, top = 10, bottom = 26;
+  const left = 52, right = 8, top = 26, bottom = 26;
+  const pctOf = (p: Pair) => (p.b == null || !p.a ? null : Math.round(((p.b - p.a) / Math.abs(p.a)) * 100));
   const vals = pairs.flatMap((p) => (p.b == null ? [p.a] : [p.a, p.b]));
   const vmin = Math.min(0, ...vals), vmax = Math.max(0, ...vals);
   const step = niceMax((vmax - vmin || 1) / 4);
@@ -116,10 +117,11 @@ export function CompareChart({ pairs, format, title, aLabel, bLabel, height = 22
         {pairs.map((p, i) => {
           const x = left + i * slot + (slot - bw * 2 - 4) / 2;
           return (
-            <g key={p.key} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onTouchStart={() => setHover(i)} className={hover === i ? 'is-hover' : ''}>
+            <g key={p.key} onClick={() => setHover(hover === i ? null : i)} style={{ cursor: 'pointer' }} className={hover === i ? 'is-hover' : ''}>
               <rect x={left + i * slot} y={top} width={slot} height={ih} fill="transparent" />
               {bar(x, p.a, 'cmp-bar-a')}
               {p.b != null && bar(x + bw + 4, p.b, 'cmp-bar-b')}
+              {pctOf(p) != null && <text x={left + i * slot + slot / 2} y={Math.min(y(p.a), y(p.b!), y(0)) - 6} textAnchor="middle" className={`cmp-pct ${pctOf(p)! >= 0 ? 'up' : 'down'}`}>{pctOf(p)! >= 0 ? '▲ +' : '▼ −'}{Math.abs(pctOf(p)!)} %</text>}
               <text x={left + i * slot + slot / 2} y={height - 8} textAnchor="middle" className="chart-axis">{p.label}</text>
             </g>
           );
@@ -130,6 +132,7 @@ export function CompareChart({ pairs, format, title, aLabel, bLabel, height = 22
           <strong>{h.long}</strong>
           <span className="small">{aLabel} : <b className="num">{format(h.a)}</b></span>
           <span className="small">{bLabel} : <b className="num">{h.b == null ? '—' : format(h.b)}</b></span>
+          {h.b != null && <span className={`small ${h.b >= h.a ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>Écart : {h.b >= h.a ? '+' : '−'}{format(Math.abs(h.b - h.a))}{pctOf(h) != null ? ` (${pctOf(h)! >= 0 ? '+' : '−'}${Math.abs(pctOf(h)!)} %)` : ''}</span>}
         </div>
       )}
     </div>
