@@ -10,7 +10,7 @@ import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
 import { addDays, mondayOf } from '../lib/money';
-import { ACCOUNTS, balances, courierBalance, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
+import { ACCOUNTS, courierBalance, today as todayYmd, type AccountId, type CashMove, type CourierSettlement, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart, CompareChart, type Pair } from '../ui/chart';
@@ -193,10 +193,8 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const readings = useTable('boostReadings');
   const msgs = useMemo(() => messagesByPage(from, to), [from, to, readings]);
   const msgTotal = [...msgs.values()].reduce((t, n) => t + n, 0);
-  const bal = balances();
   const stock = stockValue();
   const purchases = pendingPurchases();
-  const courierDue = couriers.reduce((t, c) => t + Math.max(0, courierBalance(c.id).due), 0);
   const out = orders.filter((o) => o.status === 'out');
   const dorm = useMemo(() => dormant(60).slice(0, 5), [orders]);
   const all = [
@@ -265,14 +263,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   if (part === 'treasury') return (
     <div className="grid-2" style={{ alignItems: 'start' }}>
         {can('treasury.view') && (
-          <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
-            <h2>Trésorerie</h2>
-            <table className="kv-table"><tbody>
-              {(['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[]).filter((a) => (a !== 'bank' && a !== 'card') || bal[a]).map((a) => <tr key={a}><td>{ACCOUNTS[a]}</td><td className={bal[a] < 0 ? 'neg' : ''}>{fmtAr(bal[a])}</td></tr>)}
-              <tr><td>À verser par les livreurs</td><td>{fmtAr(courierDue)}</td></tr>
-              <tr className="total"><td>Total</td><td>{fmtAr(Object.values(bal).reduce((t, v) => t + v, 0) + courierDue)}</td></tr>
-            </tbody></table>
-          </a>
+          <TreasuryDay />
         )}
         <div className="card stack-s">
           <h2>Stock et arrivages</h2>
@@ -300,6 +291,56 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         </div>
       </div>
     </>
+  );
+}
+
+/** Trésorerie avec sa propre période (Aujourd'hui par défaut) : le chiffre d'affaires de la période réparti selon
+ *  où se trouve l'argent (compte de la boutique, chez le livreur, pas encore payé). Total = CA : une commande
+ *  annulée ou retournée disparaît d'elle-même. */
+function TreasuryDay() {
+  const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today')); const [info, setInfo] = useState(false);
+  const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
+  const sets = useTable<CourierSettlement>('courierSettlements');
+  const { rows, due, rest, ca } = useMemo(() => {
+    // Chiffre d'affaires de la période, commande par commande (annulations et retours déjà déduits).
+    const byOrder = new Map<string, { o: Order; r: number }>();
+    for (const l of salesLedger(from, to)) { const x = byOrder.get(l.order.id) ?? { o: l.order, r: 0 }; x.r += l.amount; byOrder.set(l.order.id, x); }
+    const setAcc = new Map<string, AccountId>();
+    for (const st of sets) for (const id of st.orderIds || []) setAcc.set(id, st.account);
+    const m = new Map<AccountId, number>(); let due = 0, rest = 0, ca = 0;
+    const add = (k: AccountId | 'due' | 'rest', v: number) => { if (k === 'due') due += v; else if (k === 'rest') rest += v; else m.set(k, (m.get(k) ?? 0) + v); };
+    for (const { o, r } of byOrder.values()) {
+      ca += r;
+      // Où se trouve l'argent de cette commande : réparti au prorata de ce qui a été payé.
+      const parts = new Map<AccountId | 'due', number>();
+      for (const p of o.payments || []) {
+        const k: AccountId | 'due' = p.receivedBy === 'shop' ? (p.method as AccountId) : o.courierSettledAt ? setAcc.get(o.id) ?? 'cash' : 'due';
+        parts.set(k, (parts.get(k) ?? 0) + p.amount);
+      }
+      const paid = [...parts.values()].reduce((t, v) => t + v, 0);
+      if (paid <= 0) { add(o.courierId && o.dispatchedAt && !o.courierSettledAt && !isPickupZone(o.zoneId) ? 'due' : 'rest', r); continue; }
+      let left = r; const ks = [...parts.keys()];
+      ks.forEach((k, i) => { const v = i === ks.length - 1 ? left : Math.round((r * parts.get(k)!) / paid); left -= v; add(k, v); });
+    }
+    const rows = (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
+      .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
+      .map((a) => ({ a, v: m.get(a) ?? 0 }));
+    return { rows, due, rest, ca };
+  }, [from, to, orders, moves, sets]);
+  return (
+    <div className="card trz">
+      <div className="trz-head">
+        <h2>Trésorerie</h2>
+        <PeriodPicker value={per} onChange={setPer} idp="tr" />
+      </div>
+      <ul className="trz-list">
+        {rows.map((r) => <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>)}
+        <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>
+        {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
+      </ul>
+      <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
+      <a className="small trz-link" href="#/tresorerie">Voir la trésorerie ›</a>
+    </div>
   );
 }
 
