@@ -63,6 +63,7 @@ function Board() {
   ].filter((s) => can(s.perm));
   const doneCount = steps.filter((s) => s.done).length;
 
+  const mgr = can('reports.view') || can('treasury.view');
   return (
     <>
       <PageHead title={`${hello}, ${me.fullName.split(' ')[0]}`} subtitle={<span style={{ textTransform: 'capitalize' }}>{today}</span>} />
@@ -81,8 +82,9 @@ function Board() {
       {/* Ordre de l'accueil : résumé, dépenses et bénéfice (+ graphique), trésorerie et stock, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
       {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <SellerBoard name={me.fullName} /> : null}
       {!(can('reports.view') || can('treasury.view')) && can('catalog.view') && <StockTotal />}
-      {can('orders.create') && <OrdersState />}
-      {can('cashday.use') && (
+      {/* Accueil des gérants (super admin, admin, propriétaire) : sans les tuiles Commandes ni Caisse du jour. */}
+      {!mgr && can('orders.create') && <OrdersState />}
+      {!mgr && can('cashday.use') && (
         <div className="card row-between daycash-shortcut">
           <div><h3>Caisse du jour</h3><p className="small muted">Saisir une dépense de la caisse commune ou envoyer le récapitulatif global du jour.</p></div>
           <div className="row" style={{ gap: 8 }}>
