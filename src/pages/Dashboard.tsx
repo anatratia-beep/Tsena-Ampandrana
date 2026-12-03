@@ -303,14 +303,14 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   );
 }
 
-/** Semaine dernière / cette semaine, jour par jour (lundi → samedi, dimanche s'il y a eu des ventes) : bénéfice net
+/** Semaine dernière / cette semaine, jour par jour (lundi → samedi, dimanche s'il y a eu des ventes) : bénéfice brut
  *  (ou chiffre d'affaires sans accès aux coûts). Toujours affiché, quelle que soit la période choisie en haut. */
 function WeekCompare({ cost }: { cost: boolean }) {
   const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
   const today = todayYmd(), mon = mondayOf(today), prevMon = addDays(mon, -7);
   const { pairs, curTot, prevSame, prevTot } = useMemo(() => {
     const pts = series(salesLedger(prevMon, addDays(mon, 6)), prevMon, addDays(mon, 6), 'day');
-    const val = (p: (typeof pts)[number]) => (cost ? p.gross - p.expenses : p.revenue);
+    const val = (p: (typeof pts)[number]) => (cost ? p.gross : p.revenue);
     const byDay = new Map(pts.map((p) => [p.key, val(p)]));
     const pairs: Pair[] = [];
     let curTot = 0, prevSame = 0, prevTot = 0;
@@ -327,7 +327,7 @@ function WeekCompare({ cost }: { cost: boolean }) {
   const diff = curTot - prevSame, pct = prevSame ? Math.round((diff / Math.abs(prevSame)) * 100) : null;
   return (
     <div className="card stack-s">
-      <h2>{cost ? 'Bénéfice net' : "Chiffre d'affaires"} : cette semaine / semaine dernière</h2>
+      <h2>{cost ? 'Bénéfice brut' : "Chiffre d'affaires"} : cette semaine / semaine dernière</h2>
       <div className="cmp-sum small muted">
         <span>Cette semaine (jusqu’à aujourd’hui) : <strong className="num" style={{ color: 'var(--ink)' }}>{fmtAr(curTot)}</strong></span>
         <span>Semaine dernière, mêmes jours : <strong className="num" style={{ color: 'var(--ink)' }}>{fmtAr(prevSame)}</strong></span>
