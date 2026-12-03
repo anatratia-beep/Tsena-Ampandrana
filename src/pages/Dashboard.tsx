@@ -192,6 +192,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const k = kpis(lines, from, to);
   // Bénéfice net du Résumé : comme le rapport au patron, boost compris.
   const netAll = k.net - boostAr;
+  const [netOpen, setNetOpen] = useState(false);
   const prev = previousPeriod(from, to);
   const kp = useMemo(() => kpis(salesLedger(prev.from, prev.to), prev.from, prev.to), [prev.from, prev.to, orders, moves]);
   const b0 = bucketFor(from, to);
@@ -228,8 +229,8 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         <div className="sm-cell"><span className="sm-label">Chiffre d’affaires</span><strong className="sm-value num">{fmtAr(k.revenue)}</strong><span className="sm-delta"><Delta cur={k.revenue} prev={kp.revenue} /></span></div>
         <button type="button" className="sm-cell sm-click" title="Voir le détail des dépenses" onClick={() => setShowExp(true)}><span className="sm-label">Dépenses <span className="sm-see">voir ›</span></span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></button>
         <div className="sm-cell"><span className="sm-label">Reste <span className="muted">(CA − dépenses)</span></span><strong className={`sm-value num ${k.revenue - k.expenses < 0 ? 'neg' : ''}`}>{fmtAr(k.revenue - k.expenses)}</strong><span className="sm-delta"><Delta cur={k.revenue - k.expenses} prev={kp.revenue - kp.expenses} /></span></div>
-        {(cost || seeBoost) && <div className="sm-cell sm-strong"><span className="sm-label">{netAll >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(netAll)}</strong><span className="sm-delta">CA − prix d’achat ({fmtAr(k.cost)}) − dépenses − boost ({fmtAr(boostAr)})</span></div>}
         {seeBoost && <BoostProfitCell value={k.gross - boostAr} cost={k.cost} boost={boostAr} />}
+        {(cost || seeBoost) && <button type="button" className="sm-cell sm-strong sm-click-net" aria-expanded={netOpen} title="Voir le calcul" onClick={() => setNetOpen(!netOpen)}><span className="sm-label">{netAll >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(netAll)}</strong>{netOpen && <span className="sm-delta">CA − prix d’achat ({fmtAr(k.cost)}) − dépenses ({fmtAr(k.expenses)}) − boost ({fmtAr(boostAr)})</span>}</button>}
       </div>
       {showExp && <ExpenseList from={from} to={to} label={periodLabel} onClose={() => setShowExp(false)} />}
     </section>
