@@ -582,7 +582,7 @@ function SituationCard({ from: f, to: t, foldable }: { from?: string; to?: strin
   return (
     <div className="card card-flush situation-card">
       <div className="card-pad stack-s">
-        <div className="row-between"><h2>{scope.strict ? 'Situation de mes pages' : 'Situation par page'}</h2>{shown && !f && <PeriodPicker value={own} onChange={setOwn} />}{foldable && <button type="button" className="btn btn-ghost sit-fold" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Masquer ▴' : 'Afficher ▾'}</button>}</div>
+        <div className="row-between"><h2>{scope.strict ? 'Situation de mes pages' : 'Situation par page'}</h2>{shown && !f && <PeriodPicker value={own} onChange={setOwn} />}{foldable && <button type="button" className="btn btn-ghost sit-fold" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? "Masquer ▴" : "📊 Afficher ▾"}</button>}</div>
         {shown && <>
         <div className="stat-grid sit-kpis">
           <div className="card stat"><span className="small muted">Total commandes</span><strong className="stat-value num">{fmtAr(T.gross)}</strong><span className="small muted">ventes + annulé + reporté</span></div>
