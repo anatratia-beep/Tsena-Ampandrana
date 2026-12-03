@@ -406,16 +406,17 @@ function WeekCompare({ cost }: { cost: boolean }) {
     }
     return { pairs, curTot, prevSame, prevTot };
   }, [today, orders, moves, cost]);
+  const [showSum, setShowSum] = useState(false);
   const diff = curTot - prevSame, pct = prevSame ? Math.round((diff / Math.abs(prevSame)) * 100) : null;
   return (
     <div className="card stack-s">
-      <h2>{cost ? 'Bénéfice brut' : "Chiffre d'affaires"} : cette semaine / semaine dernière</h2>
-      <div className="cmp-sum small muted">
-        <span>Cette semaine (jusqu’à aujourd’hui) : <strong className="num" style={{ color: 'var(--ink)' }}>{fmtAr(curTot)}</strong></span>
-        <span>Semaine dernière, mêmes jours : <strong className="num" style={{ color: 'var(--ink)' }}>{fmtAr(prevSame)}</strong></span>
-        <span className={diff >= 0 ? 'pos' : 'neg'} style={{ fontWeight: 700 }}>{diff >= 0 ? '▲' : '▼'} {fmtAr(Math.abs(diff))}{pct != null ? ` (${diff >= 0 ? '+' : '−'}${Math.abs(pct)} %)` : ''}</span>
-        <span>Semaine dernière entière : {fmtAr(prevTot)}</span>
-      </div>
+      <div className="row-between" style={{ gap: 10 }}><h2>{cost ? 'Bénéfice brut' : "Chiffre d'affaires"} : cette semaine / semaine dernière</h2><button type="button" className="btn btn-ghost cmp-toggle" aria-expanded={showSum} onClick={() => setShowSum(!showSum)}>{showSum ? 'Masquer ▴' : 'Détails ▾'}</button></div>
+      {showSum && <div className="cmp-cases">
+        <div className="cmp-case is-cur"><span>Cette semaine</span><strong className="num">{fmtAr(curTot)}</strong><small>jusqu’à aujourd’hui</small></div>
+        <div className="cmp-case is-prev"><span>Semaine dernière</span><strong className="num">{fmtAr(prevSame)}</strong><small>mêmes jours</small></div>
+        <div className={`cmp-case ${diff >= 0 ? 'is-up' : 'is-down'}`}><span>Écart</span><strong className="num">{diff >= 0 ? '▲' : '▼'} {fmtAr(Math.abs(diff))}</strong><small>{pct != null ? `${diff >= 0 ? '+' : '−'}${Math.abs(pct)} %` : '—'}</small></div>
+        <div className="cmp-case is-full"><span>Semaine dernière entière</span><strong className="num">{fmtAr(prevTot)}</strong><small>lundi → dimanche</small></div>
+      </div>}
       <CompareChart title="Cette semaine et semaine dernière" pairs={pairs} format={fmtAr} aLabel="Semaine dernière" bLabel="Cette semaine" />
     </div>
   );
