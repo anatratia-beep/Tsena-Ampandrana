@@ -301,9 +301,10 @@ const ACCOUNT_OF: Record<PayMethod, AccountId> = { cash: 'cash', mvola: 'mvola',
  *  où se trouve l'argent (compte de la boutique, chez le livreur, pas encore payé). Total = CA : une commande
  *  annulée ou retournée disparaît d'elle-même. */
 function TreasuryDay() {
-  const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today')); const [info, setInfo] = useState(false);
+  const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today')); const [info, setInfo] = useState(false); const [showExp, setShowExp] = useState(false);
   const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
   const sets = useTable('courierSettlements');
+  const exp = useMemo(() => -(moves as CashMove[]).filter((m) => m.type === 'expense' && dayOf(m.at) >= from && dayOf(m.at) <= to).reduce((t, m) => t + m.amount, 0), [from, to, moves]);
   const { rows, due, rest, ca } = useMemo(() => {
     // Chiffre d'affaires de la période, commande par commande (annulations et retours déjà déduits).
     const byOrder = new Map<string, { o: Order; r: number; day: string }>();
@@ -347,6 +348,9 @@ function TreasuryDay() {
         {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
+      <button type="button" className="trz-exp" onClick={() => setShowExp(true)} title="Voir les dépenses"><span>− Dépenses <em className="trz-i">voir ›</em></span><b className="num">{exp ? `− ${fmtAr(exp)}` : fmtAr(0)}</b></button>
+      <div className={`trz-net ${ca - exp < 0 ? 'is-neg' : ''}`}><span>RESTE</span><b className="num">{fmtAr(ca - exp)}</b></div>
+      {showExp && <ExpenseList from={from} to={to} label={from === to ? (to === today ? "aujourd’hui" : new Date(`${to}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })) : `du ${from.split("-").reverse().join("/")} au ${to.split("-").reverse().join("/")}`} onClose={() => setShowExp(false)} />}
       <a className="small trz-link" href="#/tresorerie">Voir la trésorerie ›</a>
     </div>
   );
