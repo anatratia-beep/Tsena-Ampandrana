@@ -227,7 +227,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         <button type="button" className="sm-cell sm-click" title="Voir le détail des dépenses" onClick={() => setShowExp(true)}><span className="sm-label">Dépenses <span className="sm-see">voir ›</span></span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></button>
         <div className="sm-cell"><span className="sm-label">Reste <span className="muted">(CA − dépenses)</span></span><strong className={`sm-value num ${k.revenue - k.expenses < 0 ? 'neg' : ''}`}>{fmtAr(k.revenue - k.expenses)}</strong><span className="sm-delta"><Delta cur={k.revenue - k.expenses} prev={kp.revenue - kp.expenses} /></span></div>
         {(cost || seeBoost) && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
-        {seeBoost && <BoostProfitCell value={k.gross - boostAr} cost={k.cost} boost={boostAr} />}
+        {seeBoost && <BoostProfitCell value={k.net - boostAr} cost={k.cost} boost={boostAr} expenses={k.expenses} />}
       </div>
       {showExp && <ExpenseList from={from} to={to} label={periodLabel} onClose={() => setShowExp(false)} />}
     </section>
@@ -309,15 +309,15 @@ function useBoostAr(from: string, to: string) {
   const readings = useTable('boostReadings'); useTable('boosts');
   return useMemo(() => allDeltas().filter((x) => x.r.date >= from && x.r.date <= to).reduce((t, x) => t + x.spend, 0) * usdRate(), [from, to, readings]);
 }
-/** Case « Bénéfice après boost » : le calcul reste caché, il s'affiche au clic. */
-function BoostProfitCell({ value, cost, boost, card }: { value: number; cost: number; boost: number; card?: boolean }) {
+/** Case « Bénéfice net après boost » = CA − prix d'achat − dépenses − boost (comme le rapport au patron) ; le calcul s'affiche au clic. */
+function BoostProfitCell({ value, cost, boost, expenses, card }: { value: number; cost: number; boost: number; expenses: number; card?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <button type="button" className={`${card ? 'card stat' : 'sm-cell'} boostc`} aria-expanded={open} onClick={() => setOpen(!open)} title="Voir le calcul">
       <span className="boostc-ic" aria-hidden="true">🚀</span>
-      <span className="boostc-l">Bénéfice après boost</span>
+      <span className="boostc-l">Bénéfice net après boost</span>
       <strong className={`boostc-v num ${value < 0 ? 'is-neg' : ''}`}>{fmtAr(value)}</strong>
-      {open && <span className="boostc-f">CA − prix d’achat ({fmtAr(cost)}) − boost ({fmtAr(boost)})</span>}
+      {open && <span className="boostc-f">CA − prix d’achat ({fmtAr(cost)}) − dépenses ({fmtAr(expenses)}) − boost ({fmtAr(boost)})</span>}
     </button>
   );
 }
