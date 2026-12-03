@@ -98,7 +98,7 @@ function Board() {
 
       {(can('reports.view') || can('treasury.view')) && <CourierRecap />}
       {(can('orders.create') || can('pos.sell')) && <BestSellers />}
-      {(can('reports.view') || can('treasury.view')) && <><SituationCard /><ManagerSales /><SalesExtras /><h2 className="dash-title">Argent, stock et alertes</h2>{can('catalog.view') && <StockTotal />}<Watchlist /><ManagerMore /></>}
+      {(can('reports.view') || can('treasury.view')) && <><SituationCard foldable={me.roleId === 'role-superadmin'} /><ManagerSales /><SalesExtras /><h2 className="dash-title">Argent, stock et alertes</h2>{can('catalog.view') && <StockTotal />}<Watchlist /><ManagerMore /></>}
       {can('catalog.view') && <LowStock />}
       {steps.length > 0 && doneCount < steps.length && (
         <div className="card stack">
@@ -535,7 +535,9 @@ function SellerBoard({ name }: { name: string }) {
  * Situation par page : ventes, espèces, MVola, Orange Money, Airtel Money, reste à payer, annulations, échanges,
  * reports. Vendeur limité à ses pages : seulement ses pages ; gérant : toutes les pages et le total.
  */
-function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
+function SituationCard({ from: f, to: t, foldable }: { from?: string; to?: string; foldable?: boolean }) {
+  // Super admin (accueil) : fermée par défaut, on clique pour l'ouvrir.
+  const [shown, setShown] = useState(!foldable);
   const ords = useTable<Order>('orders'); useTable('categories');
   const scope = useMyScope();
   const [own, setOwn] = usePeriod();
@@ -580,7 +582,8 @@ function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
   return (
     <div className="card card-flush situation-card">
       <div className="card-pad stack-s">
-        <div className="row-between"><h2>{scope.strict ? 'Situation de mes pages' : 'Situation par page'}</h2>{!f && <PeriodPicker value={own} onChange={setOwn} />}</div>
+        <div className="row-between"><h2>{scope.strict ? 'Situation de mes pages' : 'Situation par page'}</h2>{shown && !f && <PeriodPicker value={own} onChange={setOwn} />}{foldable && <button type="button" className="btn btn-ghost sit-fold" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? "Masquer ▴" : "📊 Afficher ▾"}</button>}</div>
+        {shown && <>
         <div className="stat-grid sit-kpis">
           <div className="card stat"><span className="small muted">Total commandes</span><strong className="stat-value num">{fmtAr(T.gross)}</strong><span className="small muted">ventes + annulé + reporté</span></div>
           <a className="card stat" href="#/commandes/annulees" style={{ textDecoration: 'none', color: 'inherit' }}><span className="small muted">− Annulé</span><strong className="stat-value num">{fmtAr(T.cancelled)}</strong><span className="small muted">{T.cancelledN} commande(s)</span></a>
@@ -598,8 +601,9 @@ function SituationCard({ from: f, to: t }: { from?: string; to?: string }) {
         <details className="sit-help"><summary className="small">ⓘ Explication des calculs</summary>
           <p className="small muted" style={{ margin: '6px 0 0' }}>Total commandes − annulé − reporté = <strong>ventes</strong> ; ventes = espèces (payées le jour de la vente) + MVola + Orange Money + Airtel Money + 1er paiement du reste + <strong>2ème paiement du reste</strong> + reste à payer.<br />Un 1er ou 2ème paiement fait en MVola ou Orange Money s’ajoute au total MVola ou Orange Money (cliquez sur le montant d’une page dans le tableau pour le détail) ; les cases 1er / 2ème paiement ne gardent que les espèces. Un paiement mixte est réparti entre ses moyens.<br />Le <strong>reste impayé</strong> après le <strong>1er paiement</strong> passe automatiquement au <strong>2ème paiement</strong> quand il est réglé les jours d’après (il n’apparaît plus séparément en « reste impayé » mais est comptabilisé dans le 2ème paiement). Le 1er paiement est le jour de travail suivant la vente (le dimanche n’est pas travaillé : vente du samedi → 1er paiement le lundi).<br />Une livraison reportée passe à sa nouvelle date ; un échange pris par le client compte dans les ventes, un échange non pris est retiré.<br />Une commande avec des articles de plusieurs pages est répartie selon la valeur de chaque page.</p>
         </details>
+        </>}
       </div>
-      {sit.rows.length === 0 ? <p className="card-pad small muted">Aucune activité sur cette période.</p> : (
+      {!shown ? null : sit.rows.length === 0 ? <p className="card-pad small muted">Aucune activité sur cette période.</p> : (
         <div className="table-wrap sit-wrap"><table className="bw-table sit-table sit-modern">
           <thead>
             <tr><th>Page</th>{cols.map((c) => <th key={c.k} className={`sit-h sit-h-${c.k}`}>{CHIP[c.k] ? <span className={`bw-chip sit-chip ${CHIP[c.k]}`}>{c.l}</span> : c.l}</th>)}</tr>

@@ -1617,3 +1617,11 @@ a.bell { text-decoration: none; }
 .stat-grid .card.stat.boostc::after { content: ''; left: auto; top: auto; right: -30px; bottom: -30px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); transform: none; }
 
 .sm-cell.sm-click-net { font: inherit; text-align: left; border: 0; cursor: pointer; align-content: start; }
+/* Situation par page (super admin) : bouton Afficher / Masquer bien visible. */
+.btn.sit-fold { border: 0; color: #fff; font-weight: 600; padding: 8px 16px; border-radius: 999px;
+  background: linear-gradient(140deg, #8B5CF6, #5B3FD0); box-shadow: 0 6px 16px rgba(124, 77, 255, .28); }
+.btn.sit-fold:hover { color: #fff; filter: brightness(1.08); }
+.btn.sit-fold[aria-expanded="true"] { background: #EFEAFE; color: #5B3FD0; box-shadow: none; }
+.situation-card:has(.sit-fold[aria-expanded="false"]) { border: 0;
+  background: linear-gradient(120deg, #E6DCFF, #F3EEFF 55%, #FCE3F0); box-shadow: 0 6px 18px rgba(124, 77, 255, .14); }
+.situation-card:has(.sit-fold[aria-expanded="false"]) h2 { color: #111; font-weight: 800; }
