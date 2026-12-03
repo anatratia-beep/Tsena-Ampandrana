@@ -1652,5 +1652,3 @@ a.bell { text-decoration: none; }
 .nh-lv { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #EFEAFE; color: #5B3FD0; white-space: nowrap; }
 .nh-lv-urgent { background: #FDE6E8; color: #C62835; } .nh-lv-important { background: #FFF2DC; color: #A1650B; }
 .sit-nopage { font-weight: 700; color: #5B3FD0; text-decoration: underline; padding: 0; font-size: inherit; }
-.nopage-box { background: #FFF8E6; border-top: 1px solid #F3E2B3; }
-.nopage-items { margin: 0 0 0 4px; color: #8A5A00; font-weight: 600; }

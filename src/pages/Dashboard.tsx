@@ -566,20 +566,8 @@ function SituationCard({ from: f, to: t, foldable }: { from?: string; to?: strin
   // Présentation du tableau : puces de couleur par moyen de paiement.
   const grp = (k: string) => ['gross', 'cancel', 'rep'].includes(k) ? 'cmd' : k === 'sales' ? 'sales' : ['rest', 'exch'].includes(k) ? 'rest' : 'paid';
   const CHIP: Record<string, string> = { cash: 'bw-cash', mvola: 'bw-mvola', orange: 'bw-orange', airtel: 'sit-airtel', card: 'sit-card' };
-  // « Sans page » : clic → commandes concernées et articles sans page (à rattacher à une page dans Produits).
-  const [noPageOpen, setNoPageOpen] = useState(false);
-  const noPage = useMemo(() => {
-    if (!noPageOpen) return [];
-    const m = new Map<string, { o: Order; items: Map<string, { name: string; qty: number; amount: number }> }>();
-    for (const l of salesLedger(from, to)) {
-      if (rootOf(l.categoryId) || l.kind !== 'sale') continue;
-      const e = m.get(l.order.id) ?? { o: l.order, items: new Map() }; m.set(l.order.id, e);
-      const it = e.items.get(l.productId) ?? { name: productLabel(l.productId).label, qty: 0, amount: 0 }; it.qty += l.qty; it.amount += l.amount; e.items.set(l.productId, it);
-    }
-    return [...m.values()];
-  }, [noPageOpen, from, to, ords]);
   const pageCell = (r: PageSit, label?: string) => <th scope="row" className="sit-page">{r.id === '_' && !label
-    ? <button type="button" className="link-btn sit-name sit-nopage" aria-expanded={noPageOpen} title="Voir les commandes sans page" onClick={() => setNoPageOpen(!noPageOpen)}>{r.name} {noPageOpen ? '▴' : '▾'}</button>
+    ? <a className="sit-name sit-nopage" href="#/commandes/sanspage" title="Voir les commandes sans page">{r.name} ›</a>
     : <span className="sit-name">{label ?? r.name}</span>}</th>;
   return (
     <div className="card card-flush situation-card">
@@ -613,15 +601,6 @@ function SituationCard({ from: f, to: t, foldable }: { from?: string; to?: strin
           <tbody>{sit.rows.map((r) => <tr key={r.id}>{pageCell(r)}{cols.map((c) => cell(c, r))}</tr>)}</tbody>
           {sit.rows.length > 1 && <tfoot><tr className="t-total">{pageCell(T, scope.strict ? 'Total de mes pages' : 'Total')}{cols.map((c) => cell(c, T))}</tr></tfoot>}
         </table></div>
-      )}
-      {shown && noPageOpen && (
-        <div className="card-pad stack-s nopage-box">
-          <p className="small"><strong>Sans page</strong> : articles dont le produit n’a pas de page (catégorie) ou a été supprimé. Ouvrez le produit dans <a href="#/produits">Produits</a> et choisissez sa page : la vente passera toute seule sur cette page.</p>
-          {noPage.length === 0 ? <p className="small muted">Aucune commande sans page sur cette période.</p> : <ul className="list">{noPage.map(({ o, items }) => (
-            <li key={o.id} className="stack-s"><ul className="list"><OrderRow o={o} /></ul>
-              <p className="small nopage-items">{[...items.values()].map((it) => `${it.name} × ${it.qty} (${fmtAr(it.amount)})`).join(' · ')}</p></li>
-          ))}</ul>}
-        </div>
       )}
     </div>
   );
