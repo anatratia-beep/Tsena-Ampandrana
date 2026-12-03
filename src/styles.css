@@ -1638,3 +1638,7 @@ a.bell { text-decoration: none; }
 .cmp-case.is-down { background: #FDE6E8; } .cmp-case.is-down strong { color: #C62835; }
 .cmp-case.is-full { background: #F6F5FA; } .cmp-case.is-full strong { font-size: 15px; font-weight: 700; }
 @media (max-width: 640px) { .cmp-cases { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cmp-case strong { font-size: 15px; } }
+.btn.cmp-toggle { border: 0; border-radius: 999px; padding: 6px 14px; font-weight: 600; color: #fff; white-space: nowrap;
+  background: linear-gradient(140deg, #8B5CF6, #5B3FD0); box-shadow: 0 4px 12px rgba(124, 77, 255, .25); }
+.btn.cmp-toggle:hover { color: #fff; filter: brightness(1.08); }
+.btn.cmp-toggle[aria-expanded="true"] { background: #EFEAFE; color: #5B3FD0; box-shadow: none; }
