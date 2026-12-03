@@ -10,7 +10,7 @@ import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
 import { addDays, mondayOf } from '../lib/money';
-import { ACCOUNTS, balances, courierBalance, flows, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
+import { ACCOUNTS, courierBalance, flows, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart, CompareChart, type Pair } from '../ui/chart';
