@@ -1625,3 +1625,16 @@ a.bell { text-decoration: none; }
 .situation-card:has(.sit-fold[aria-expanded="false"]) { border: 0;
   background: linear-gradient(120deg, #E6DCFF, #F3EEFF 55%, #FCE3F0); box-shadow: 0 6px 18px rgba(124, 77, 255, .14); }
 .situation-card:has(.sit-fold[aria-expanded="false"]) h2 { color: #111; font-weight: 800; }
+/* Comparaison semaine : petites cases (cette semaine, semaine dernière, écart, semaine entière). */
+.cmp-cases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cmp-case { display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: #F4F0FF; min-width: 0; }
+.cmp-case span { font-size: 12px; color: var(--muted, #6b6b80); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-case strong { font-size: 17px; font-weight: 800; color: var(--ink, #1c1830); white-space: nowrap; }
+.cmp-case small { font-size: 11px; color: var(--muted, #6b6b80); }
+.cmp-case.is-cur { background: linear-gradient(140deg, #8B5CF6, #5B3FD0); }
+.cmp-case.is-cur span, .cmp-case.is-cur strong, .cmp-case.is-cur small { color: #fff; }
+.cmp-case.is-prev { background: #EDE7FF; }
+.cmp-case.is-up { background: #E3F6EA; } .cmp-case.is-up strong { color: #138A43; }
+.cmp-case.is-down { background: #FDE6E8; } .cmp-case.is-down strong { color: #C62835; }
+.cmp-case.is-full { background: #F6F5FA; } .cmp-case.is-full strong { font-size: 15px; font-weight: 700; }
+@media (max-width: 640px) { .cmp-cases { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cmp-case strong { font-size: 15px; } }
