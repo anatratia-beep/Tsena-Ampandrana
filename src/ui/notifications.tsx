@@ -59,7 +59,7 @@ function Item({ n, onPay, full }: { n: Notif & { until?: string }; onPay: (n: No
   );
 }
 
-/** Notifications qui « tombent » : chaque nouvelle notification glisse depuis le haut, reste 2 secondes puis
+/** Notifications qui « tombent » : chaque nouvelle notification glisse depuis le haut, reste 3 secondes puis
  *  disparaît. Elle reste ensuite dans la cloche et la page Notifications (historique). Une même notification
  *  ne retombe pas tant que l'app reste ouverte. */
 const toasted = new Set<string>();
@@ -74,7 +74,7 @@ export function NotifBar() {
     fresh.forEach((n) => toasted.add(notifSig(n)));
     setShow(fresh.slice(0, 3));
   }, [key]);
-  useEffect(() => { if (!show.length) return; const t = setTimeout(() => setShow([]), 2600); return () => clearTimeout(t); }, [show]);
+  useEffect(() => { if (!show.length) return; const t = setTimeout(() => setShow([]), 3000); return () => clearTimeout(t); }, [show]);
   if (!show.length || location.hash.startsWith('#/notifications')) return null;
   return (
     <div className="notif-toasts" role="status" aria-live="polite">
