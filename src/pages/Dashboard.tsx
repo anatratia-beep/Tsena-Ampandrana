@@ -21,6 +21,8 @@ import { daySynthesis } from '../lib/synthesis';
 import type { Courier, PayMethod } from '../lib/orders';
 import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
 import { useMeta, useTable } from '../lib/db';
+import { allDeltas } from '../lib/boosts';
+import { usdRate } from '../lib/payouts';
 import type { Order } from '../lib/orders';
 import { isPickupZone, isWalkIn } from '../lib/orders';
 import { MyDeliveriesPage } from './MyDeliveries';
@@ -183,6 +185,9 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const [period, setPeriod] = usePeriod();
   const [showExp, setShowExp] = useState(false);
   const from = period.from ?? '2000-01-01', to = period.to ?? todayYmd();
+  // Boost Facebook de la période (dépense du jour saisie dans Boosts, convertie en ariary) : même calcul que le rapport au patron.
+  const bReadings = useTable('boostReadings'); useTable('boosts');
+  const boostAr = useMemo(() => allDeltas().filter((x) => x.r.date >= from && x.r.date <= to).reduce((t, x) => t + x.spend, 0) * usdRate(), [from, to, bReadings]);
   const lines = useMemo(() => salesLedger(from, to), [from, to, orders, moves]);
   const k = kpis(lines, from, to);
   const prev = previousPeriod(from, to);
@@ -222,6 +227,12 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         <button type="button" className="sm-cell sm-click" title="Voir le détail des dépenses" onClick={() => setShowExp(true)}><span className="sm-label">Dépenses <span className="sm-see">voir ›</span></span><strong className="sm-value num">{fmtAr(k.expenses)}</strong><span className="sm-delta"><Delta cur={k.expenses} prev={kp.expenses} invert /></span></button>
         <div className="sm-cell"><span className="sm-label">Reste <span className="muted">(CA − dépenses)</span></span><strong className={`sm-value num ${k.revenue - k.expenses < 0 ? 'neg' : ''}`}>{fmtAr(k.revenue - k.expenses)}</strong><span className="sm-delta"><Delta cur={k.revenue - k.expenses} prev={kp.revenue - kp.expenses} /></span></div>
         {cost && <div className="sm-cell sm-strong"><span className="sm-label">{k.net >= 0 ? 'Bénéfice net' : 'Perte nette'}</span><strong className="sm-value num">{fmtAr(k.net)}</strong><span className="sm-delta">après coût des articles ({fmtAr(k.cost)})</span></div>}
+        {cost && (
+          <div className="sm-cell sm-boost">
+            <div><span className="sm-label">Bénéfice après boost</span><span className="sm-delta">CA {fmtAr(k.revenue)} − prix d’achat {fmtAr(k.cost)} − boost {fmtAr(boostAr)}</span></div>
+            <strong className={`sm-value num ${k.gross - boostAr < 0 ? 'neg' : ''}`}>{fmtAr(k.gross - boostAr)}</strong>
+          </div>
+        )}
       </div>
       {showExp && <ExpenseList from={from} to={to} label={periodLabel} onClose={() => setShowExp(false)} />}
     </section>
