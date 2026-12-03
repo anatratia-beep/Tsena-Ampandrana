@@ -10,7 +10,7 @@ import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
 import { addDays, mondayOf } from '../lib/money';
-import { ACCOUNTS, courierBalance, flows, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
+import { ACCOUNTS, courierBalance, deliveryNet, flows, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart, CompareChart, type Pair } from '../ui/chart';
@@ -195,7 +195,6 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const msgTotal = [...msgs.values()].reduce((t, n) => t + n, 0);
   const stock = stockValue();
   const purchases = pendingPurchases();
-  const courierDue = couriers.reduce((t, c) => t + Math.max(0, courierBalance(c.id).due), 0);
   const out = orders.filter((o) => o.status === 'out');
   const dorm = useMemo(() => dormant(60).slice(0, 5), [orders]);
   const all = [
@@ -264,7 +263,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   if (part === 'treasury') return (
     <div className="grid-2" style={{ alignItems: 'start' }}>
         {can('treasury.view') && (
-          <TreasuryDay from={from} to={to} courierDue={courierDue} />
+          <TreasuryDay from={from} to={to} />
         )}
         <div className="card stack-s">
           <h2>Stock et arrivages</h2>
@@ -295,30 +294,38 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   );
 }
 
-/** Trésorerie de la période choisie (Aujourd'hui par défaut) : argent entré et sorti par compte. */
-function TreasuryDay({ from, to, courierDue }: { from: string; to: string; courierDue: number }) {
-  const today = todayYmd(); const orders = useTable('orders'); const moves = useTable('cashMoves');
-  const rows = useMemo(() => {
-    const m = new Map<AccountId, { in: number; out: number }>();
+/** Trésorerie de la période choisie (Aujourd'hui par défaut) : argent des ventes entré sur chaque compte
+ *  (paiements reçus en boutique + versements des livreurs) et ce que les livreurs doivent encore verser
+ *  sur les commandes parties pendant la période. */
+function TreasuryDay({ from, to }: { from: string; to: string }) {
+  const today = todayYmd(); const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
+  const { rows, due } = useMemo(() => {
+    const m = new Map<AccountId, number>();
     for (const f of flows(from, to)) {
-      const r = m.get(f.account) ?? { in: 0, out: 0 };
-      if (f.amount >= 0) r.in += f.amount; else r.out -= f.amount;
-      m.set(f.account, r);
+      if (!f.orderId && f.move?.type !== 'courier_settlement') continue;
+      m.set(f.account, (m.get(f.account) ?? 0) + f.amount);
     }
-    return (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
+    let due = 0;
+    for (const o of orders) {
+      if (!o.courierId || !o.dispatchedAt || o.courierSettledAt || o.status === 'cancelled' || isPickupZone(o.zoneId)) continue;
+      const d = dayOf(o.dispatchedAt); if (d < from || d > to) continue;
+      due += deliveryNet(o).net;
+    }
+    const rows = (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
       .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
-      .map((a) => ({ a, ...(m.get(a) ?? { in: 0, out: 0 }) }));
+      .map((a) => ({ a, v: m.get(a) ?? 0 }));
+    return { rows, due };
   }, [from, to, orders, moves]);
   const fmtD = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   const when = from === to ? (to === today ? 'aujourd’hui' : `le ${fmtD(to)}`) : `du ${fmtD(from)} au ${fmtD(to)}`;
-  const tin = rows.reduce((t, r) => t + r.in, 0);
+  const tot = rows.reduce((t, r) => t + r.v, 0) + due;
   return (
     <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
-      <h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entré {when}</span></h2>
+      <h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entrée {when}</span></h2>
       <table className="kv-table"><tbody>
-        {rows.map((r) => <tr key={r.a}><td>{ACCOUNTS[r.a]}</td><td>{fmtAr(r.in)}</td></tr>)}
-        <tr><td>À verser par les livreurs</td><td>{fmtAr(courierDue)}</td></tr>
-        <tr className="total"><td>Total</td><td>{fmtAr(tin + courierDue)}</td></tr>
+        {rows.map((r) => <tr key={r.a}><td>{ACCOUNTS[r.a]}</td><td className={r.v < 0 ? 'neg' : ''}>{fmtAr(r.v)}</td></tr>)}
+        <tr><td>À verser par les livreurs <span className="small muted">(commandes {from === to && to === today ? 'du jour' : 'de la période'} impayées)</span></td><td>{fmtAr(due)}</td></tr>
+        <tr className="total"><td>Total</td><td>{fmtAr(tot)}</td></tr>
       </tbody></table>
     </a>
   );
