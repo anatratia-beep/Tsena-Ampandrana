@@ -1584,3 +1584,9 @@ a.bell { text-decoration: none; }
 .trz-net { display: flex; justify-content: space-between; align-items: center; background: var(--brand); color: #fff; border-radius: 12px; padding: 12px 14px; font-weight: 800; letter-spacing: .04em; }
 .trz-net b { font-size: 1.25rem; letter-spacing: 0; }
 .trz-net.is-neg { background: var(--danger); }
+
+.trz-out { border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 5%, transparent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.trz-out-h { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.trz-out .trz-list li { padding: 8px 2px; }
+.trz-out-total { display: flex; justify-content: space-between; font-weight: 800; color: var(--danger); padding: 6px 2px 2px; border-top: 2px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+.trz-out .link-btn { align-self: flex-start; }

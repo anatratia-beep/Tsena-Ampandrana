@@ -304,7 +304,14 @@ function TreasuryDay() {
   const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today')); const [info, setInfo] = useState(false); const [showExp, setShowExp] = useState(false);
   const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
   const sets = useTable('courierSettlements');
-  const exp = useMemo(() => -(moves as CashMove[]).filter((m) => m.type === 'expense' && dayOf(m.at) >= from && dayOf(m.at) <= to).reduce((t, m) => t + m.amount, 0), [from, to, moves]);
+  // Sorties (dépenses) de la période, compte par compte.
+  const outBy = useMemo(() => {
+    const b = new Map<AccountId, number>();
+    for (const m of moves as CashMove[]) if (m.type === 'expense' && dayOf(m.at) >= from && dayOf(m.at) <= to) b.set(m.account, (b.get(m.account) ?? 0) - m.amount);
+    return b;
+  }, [from, to, moves]);
+  const exp = [...outBy.values()].reduce((t, v) => t + v, 0);
+  const [showOut, setShowOut] = useState(false);
   const { rows, due, rest, ca } = useMemo(() => {
     // Chiffre d'affaires de la période, commande par commande (annulations et retours déjà déduits).
     const byOrder = new Map<string, { o: Order; r: number; day: string }>();
@@ -348,7 +355,19 @@ function TreasuryDay() {
         {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
-      <button type="button" className="trz-exp" onClick={() => setShowExp(true)} title="Voir les dépenses"><span>− Dépenses <em className="trz-i">voir ›</em></span><b className="num">{exp ? `− ${fmtAr(exp)}` : fmtAr(0)}</b></button>
+      <button type="button" className="trz-exp" aria-expanded={showOut} onClick={() => setShowOut(!showOut)} title="Voir les sorties par compte"><span>− Dépenses <em className="trz-i">{showOut ? '▴' : '▾'}</em></span><b className="num">{exp ? `− ${fmtAr(exp)}` : fmtAr(0)}</b></button>
+      {showOut && (
+        <div className="trz-out">
+          <div className="trz-out-h">Sorties par compte</div>
+          <ul className="trz-list">
+            {(['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[]).filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || outBy.get(a)).map((a) => (
+              <li key={a}><i className={`trz-dot trz-${a}`} /><span>{ACCOUNTS[a]}</span><b className="num neg">{outBy.get(a) ? `− ${fmtAr(outBy.get(a)!)}` : fmtAr(0)}</b></li>
+            ))}
+          </ul>
+          <div className="trz-out-total"><span>Total sorties</span><b className="num">− {fmtAr(exp)}</b></div>
+          <button type="button" className="link-btn small" onClick={() => setShowExp(true)}>Voir le détail des dépenses ›</button>
+        </div>
+      )}
       <div className={`trz-net ${ca - exp < 0 ? 'is-neg' : ''}`}><span>RESTE</span><b className="num">{fmtAr(ca - exp)}</b></div>
       {showExp && <ExpenseList from={from} to={to} label={from === to ? (to === today ? "aujourd’hui" : new Date(`${to}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })) : `du ${from.split("-").reverse().join("/")} au ${to.split("-").reverse().join("/")}`} onClose={() => setShowExp(false)} />}
       <a className="small trz-link" href="#/tresorerie">Voir la trésorerie ›</a>
