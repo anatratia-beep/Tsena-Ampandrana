@@ -12,7 +12,7 @@ import {
   type Courier, type Customer, type Order, type OrderLine, type OrderStatus, type PayMethod, type Payment, type Zone, orderText, customerText, findCustomerBy,
 } from '../lib/orders';
 import { useCompany } from '../lib/settings';
-import { canSwapLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidOrder } from '../lib/corrections';
+import { canSwapLine, relinkNoPageLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidOrder } from '../lib/corrections';
 import { approveRectify, canApproveRectify, cancelledBy, isSuper, planRectify, rectifyCancellation, rectifyRight, rectifySaleDay, rejectRectify, requestRectify, type RectifyDates } from '../lib/rectify';
 import { closedBy } from '../lib/closed';
 import { manualMethods } from '../ui/payments';
@@ -625,6 +625,7 @@ function OrderDetail({ id }: { id: string }) {
   const paidList = (o?.payments || []).filter((p) => p.amount > 0);
   const canFixPay = can('users.manage') || can('records.correct') || can('handover.receive');
   const [swapLine, setSwapLine] = useState<OrderLine | null>(null);
+  const [relinkLine, setRelinkLine] = useState<OrderLine | null>(null);
   const [priceLine, setPriceLine] = useState<OrderLine | null>(null); // Responsable : corriger le prix d'un article
   const [modal, setModal] = useState<'' | 'edit' | 'dispatch' | 'return' | 'pay' | 'cancel' | 'exchange' | 'shop' | 'pickup' | 'reassign' | 'settle' | 'postpone' | 'void' | 'correct' | 'rectify' | 'rejectRect' | 'approveRect' | 'moveDay'>('');
   const [payFee, setPayFee] = useState(false);
@@ -706,7 +707,7 @@ function OrderDetail({ id }: { id: string }) {
                 const q = closed ? (l.qtyKept ?? 0) : l.isChoice ? 0 : l.qty;
                 return (
                   <tr key={l.id}>
-                    <td><div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><Thumb src={photoOf(v)} size={56} zoom alt={p?.name} /><div><strong>{p?.name}</strong><div className="small muted">{p?.code} · {variantLabel(v)}{l.isChoice ? ' · en choix' : ''}</div><LotTag l={l} /></div></div>{canApproveRectify() && canSwapLine(o, l) && <div><Button variant="quiet" className="btn-sm" icon="edit" onClick={() => setSwapLine(l)}>Changer l’article</Button></div>}{canEditPayDate() && o.status !== 'cancelled' && <div><Button variant="quiet" className="btn-sm" icon="edit" onClick={() => setPriceLine(l)}>Corriger le prix{l.wholesale ? ' (prix de gros)' : ''}</Button></div>}</td>
+                    <td><div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><Thumb src={photoOf(v)} size={56} zoom alt={p?.name} /><div><strong>{p?.name}</strong><div className="small muted">{p?.code} · {variantLabel(v)}{l.isChoice ? ' · en choix' : ''}</div><LotTag l={l} /></div></div>{canApproveRectify() && canSwapLine(o, l) && <div><Button variant="quiet" className="btn-sm" icon="edit" onClick={() => setSwapLine(l)}>Changer l’article</Button></div>}{canEditPayDate() && o.status !== 'cancelled' && !l.isChoice && !variantPage(l.variantId) && <div><Button className="btn-sm nopage-fix" icon="edit" onClick={() => setRelinkLine(l)}>Sans page : choisir le vrai article</Button></div>}{canEditPayDate() && o.status !== 'cancelled' && <div><Button variant="quiet" className="btn-sm" icon="edit" onClick={() => setPriceLine(l)}>Corriger le prix{l.wholesale ? ' (prix de gros)' : ''}</Button></div>}</td>
                     <td className="t-num num">{l.qty}</td>
                     {closed && <td className={`t-num num ${(l.qtyKept ?? 0) < l.qty && !l.isChoice ? 'neg' : ''}`}>{l.qtyKept ?? 0}</td>}
                     <td className="t-num">{fmtAr(l.unitPrice)}</td>
@@ -811,6 +812,7 @@ function OrderDetail({ id }: { id: string }) {
       {modal === 'void' && <VoidModal order={o} onClose={() => setModal('')} />}
       {modal === 'correct' && <CorrectSaleModal order={o} onClose={() => setModal('')} />}
       {swapLine && <SwapLineModal order={o} line={swapLine} onClose={() => setSwapLine(null)} />}
+      {relinkLine && <RelinkModal order={o} line={relinkLine} onClose={() => setRelinkLine(null)} />}
       {priceLine && <FixPriceModal order={o} line={priceLine} onClose={() => setPriceLine(null)} />}
       {modal === 'discount' && <DiscountFixModal order={o} onClose={() => setModal('')} />}
       {modal === 'rectify' && <RectifyModal order={o} onClose={() => setModal('')} />}
@@ -1146,6 +1148,45 @@ function SwapLineModal({ order: o, line: l, onClose }: { order: Order; line: Ord
               <input type="radio" name="swap" checked={pick === v.id} onChange={() => setPick(v.id)} />
               <Thumb src={photoOf(v)} size={40} alt={p.name} />
               <span><strong>{p.name}</strong> <span className="small muted">{p.code} · {variantLabel(v)} · stock {fmtNum(stockOf(v.id))} · {fmtAr(linePrice(v.id, !!l.wholesale))}</span></span>
+            </label>
+          ))}
+        </div>
+        <TextField label="Motif" value={reason} onChange={setReason} />
+      </div>
+    </Modal>
+  );
+}
+
+/** Article « Sans page » → choisir le vrai article du catalogue (Responsable / super admin). Prix de la vente inchangé. */
+function RelinkModal({ order: o, line: l, onClose }: { order: Order; line: OrderLine; onClose: () => void }) {
+  const { products } = useCatalog();
+  const [q, setQ] = useState('');
+  const [pick, setPick] = useState('');
+  const [reason, setReason] = useState('Article enregistré sans page');
+  const [busy, setBusy] = useState(false);
+  const cur = get<Variant>('variants', l.variantId); const curP = cur && get<Product>('products', cur.productId);
+  const pageName = (id: string) => get<Category>('categories', id)?.name ?? '';
+  const list = useMemo(() => {
+    const out: { v: Variant; p: Product; page: string }[] = [];
+    for (const p of products) { if (p.active === false) continue; for (const v of productVariants(p.id)) { const pg = variantPage(v.id); if (v.active !== false && pg) out.push({ v, p, page: pageName(pg) }); } }
+    const t = q.trim().toLowerCase();
+    return out.filter((x) => !t || `${x.p.name} ${x.p.code} ${variantLabel(x.v)} ${x.v.sku} ${x.page}`.toLowerCase().includes(t)).sort((a, b) => a.p.name.localeCompare(b.p.name)).slice(0, 40);
+  }, [products, q]);
+  return (
+    <Modal title={`Article sans page — ${o.number}`} onClose={onClose}
+      footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button><Button busy={busy} disabled={!pick} onClick={async () => {
+        setBusy(true);
+        try { await relinkNoPageLine(o, l.id, pick, reason); toast('Article remplacé : la vente est maintenant sur sa page'); onClose(); } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
+      }}>Enregistrer</Button></>}>
+      <div className="stack">
+        <p className="small muted" style={{ margin: 0 }}>Actuel : <strong>{curP?.name ?? 'Article supprimé'} {variantLabel(cur)}</strong> × {l.qty} à {fmtAr(l.unitPrice)} — <strong>sans page</strong>. Choisissez l’article réellement vendu : la vente passera sur sa page. <strong>Le prix et le total ne changent pas.</strong> Le stock suit (l’ancien revient, le nouveau sort).</p>
+        <TextField label="Chercher l’article" value={q} onChange={setQ} placeholder="Nom, code, couleur, page…" />
+        <div className="stack-s" style={{ maxHeight: 300, overflow: 'auto' }}>
+          {list.length === 0 ? <p className="small muted">Aucun article trouvé.</p> : list.map(({ v, p, page }) => (
+            <label key={v.id} className="row" style={{ gap: 10, cursor: 'pointer' }}>
+              <input type="radio" name="relink" checked={pick === v.id} onChange={() => setPick(v.id)} />
+              <Thumb src={photoOf(v)} size={40} alt={p.name} />
+              <span><strong>{p.name}</strong> <span className="small muted">{p.code} · {variantLabel(v)} · stock {fmtNum(stockOf(v.id))} · {fmtAr(linePrice(v.id, false))}</span> <Badge>{page}</Badge></span>
             </label>
           ))}
         </div>
