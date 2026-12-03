@@ -73,3 +73,68 @@ export function BarChart({ bars, format, title, height = 220 }: { bars: Bar[]; f
     </div>
   );
 }
+
+/** Deux séries côte à côte par groupe (ex. semaine dernière / cette semaine, jour par jour). `b` absent = jour pas encore arrivé. */
+export interface Pair { key: string; label: string; long: string; a: number; b?: number }
+export function CompareChart({ pairs, format, title, aLabel, bLabel, height = 220 }: { pairs: Pair[]; format: (n: number) => string; title: string; aLabel: string; bLabel: string; height?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(600);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 600));
+    ro.observe(el); setW(el.clientWidth || 600);
+    return () => ro.disconnect();
+  }, []);
+  const left = 52, right = 8, top = 26, bottom = 26;
+  const pctOf = (p: Pair) => (p.b == null || !p.a ? null : Math.round(((p.b - p.a) / Math.abs(p.a)) * 100));
+  const vals = pairs.flatMap((p) => (p.b == null ? [p.a] : [p.a, p.b]));
+  const vmin = Math.min(0, ...vals), vmax = Math.max(0, ...vals);
+  const step = niceMax((vmax - vmin || 1) / 4);
+  const lo = Math.floor(vmin / step) * step;
+  const max = Math.max(lo + step, Math.ceil(vmax / step) * step);
+  const ih = height - top - bottom, iw = Math.max(10, w - left - right);
+  const y = (v: number) => top + ih - ((v - lo) / (max - lo)) * ih;
+  const slot = iw / Math.max(1, pairs.length);
+  const bw = Math.max(3, Math.min(26, (slot - 10) / 2));
+  const ticks = Array.from({ length: Math.round((max - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const bar = (x: number, v: number, cls: string) => {
+    const y0 = y(0), y1 = y(v), hgt = Math.abs(y0 - y1), r = Math.min(4, bw / 2, hgt);
+    if (!hgt) return null;
+    const d = v >= 0
+      ? `M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + r} V${y0} Z`
+      : `M${x},${y0} V${y1 - r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 - r} V${y0} Z`;
+    return <path d={d} className={`${cls} ${v < 0 ? 'is-neg' : ''}`} />;
+  };
+  const h = hover != null ? pairs[hover] : null;
+  return (
+    <div className="chart" ref={ref}>
+      <div className="cmp-legend small"><span><i className="cmp-dot cmp-a" />{aLabel}</span><span><i className="cmp-dot cmp-b" />{bLabel}</span></div>
+      <svg width={w} height={height} role="img" aria-label={title}>
+        {ticks.map((t) => <g key={t}><line x1={left} x2={w - right} y1={y(t)} y2={y(t)} className="chart-grid" /><text x={left - 6} y={y(t) + 4} textAnchor="end" className="chart-axis">{short(t)}</text></g>)}
+        <line x1={left} x2={w - right} y1={y(0)} y2={y(0)} className="chart-base" />
+        {pairs.map((p, i) => {
+          const x = left + i * slot + (slot - bw * 2 - 4) / 2;
+          return (
+            <g key={p.key} onClick={() => setHover(hover === i ? null : i)} style={{ cursor: 'pointer' }} className={hover === i ? 'is-hover' : ''}>
+              <rect x={left + i * slot} y={top} width={slot} height={ih} fill="transparent" />
+              {bar(x, p.a, 'cmp-bar-a')}
+              {p.b != null && bar(x + bw + 4, p.b, 'cmp-bar-b')}
+              {pctOf(p) != null && <text x={left + i * slot + slot / 2} y={Math.min(y(p.a), y(p.b!), y(0)) - 6} textAnchor="middle" className={`cmp-pct ${pctOf(p)! >= 0 ? 'up' : 'down'}`}>{pctOf(p)! >= 0 ? '▲ +' : '▼ −'}{Math.abs(pctOf(p)!)} %</text>}
+              <text x={left + i * slot + slot / 2} y={height - 8} textAnchor="middle" className="chart-axis">{p.label}</text>
+            </g>
+          );
+        })}
+      </svg>
+      {h && (
+        <div className="chart-tip" style={{ left: Math.min(w - 170, Math.max(0, left + hover! * slot + slot / 2 - 85)) }}>
+          <strong>{h.long}</strong>
+          <span className="small">{aLabel} : <b className="num">{format(h.a)}</b></span>
+          <span className="small">{bLabel} : <b className="num">{h.b == null ? '—' : format(h.b)}</b></span>
+          {h.b != null && <span className={`small ${h.b >= h.a ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>Écart : {h.b >= h.a ? '+' : '−'}{format(Math.abs(h.b - h.a))}{pctOf(h) != null ? ` (${pctOf(h)! >= 0 ? '+' : '−'}${Math.abs(pctOf(h)!)} %)` : ''}</span>}
+        </div>
+      )}
+    </div>
+  );
+}

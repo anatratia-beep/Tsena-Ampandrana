@@ -9,11 +9,11 @@ import type { Category } from '../lib/catalog';
 import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
-import { addDays } from '../lib/money';
+import { addDays, mondayOf } from '../lib/money';
 import { ACCOUNTS, balances, courierBalance, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
-import { BarChart } from '../ui/chart';
+import { BarChart, CompareChart, type Pair } from '../ui/chart';
 import { Delta } from './Reports';
 import { useMyScope } from '../lib/scope';
 import { situation, type PageSit } from '../lib/situation';
@@ -287,12 +287,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         </div>
     </div>
   );
-  if (part === 'chart') return (
-    <div className="card stack-s">
-      <h2>{cost ? 'Bénéfice net' : "Chiffre d'affaires"} par {bucket === 'day' ? 'jour' : 'mois'}{pts.length <= 1 ? ' (choisissez une semaine ou un mois pour voir l’évolution)' : ''}</h2>
-      <BarChart title="Évolution" bars={pts.map((p) => ({ key: p.key, label: p.label, long: p.long, value: cost ? p.gross - p.expenses : p.revenue, extra: `${p.orders} vente(s) · CA ${fmtAr(p.revenue)}` }))} format={fmtAr} />
-    </div>
-  );
+  if (part === 'chart') return <WeekCompare cost={cost} />;
   return (
     <>
       <div className="grid-2" style={{ alignItems: 'start' }}>
@@ -305,6 +300,42 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
         </div>
       </div>
     </>
+  );
+}
+
+/** Semaine dernière / cette semaine, jour par jour (lundi → samedi, dimanche s'il y a eu des ventes) : bénéfice brut
+ *  (ou chiffre d'affaires sans accès aux coûts). Toujours affiché, quelle que soit la période choisie en haut. */
+function WeekCompare({ cost }: { cost: boolean }) {
+  const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
+  const today = todayYmd(), mon = mondayOf(today), prevMon = addDays(mon, -7);
+  const { pairs, curTot, prevSame, prevTot } = useMemo(() => {
+    const pts = series(salesLedger(prevMon, addDays(mon, 6)), prevMon, addDays(mon, 6), 'day');
+    const val = (p: (typeof pts)[number]) => (cost ? p.gross : p.revenue);
+    const byDay = new Map(pts.map((p) => [p.key, val(p)]));
+    const pairs: Pair[] = [];
+    let curTot = 0, prevSame = 0, prevTot = 0;
+    for (let i = 0; i < 7; i++) {
+      const dc = addDays(mon, i), dp = addDays(prevMon, i);
+      const a = byDay.get(dp) ?? 0, b = dc <= today ? byDay.get(dc) ?? 0 : undefined;
+      prevTot += a; if (dc <= today) { prevSame += a; curTot += b ?? 0; }
+      if (i === 6 && !a && !b) continue; // dimanche sans vente
+      const d = new Date(`${dc}T12:00:00`);
+      pairs.push({ key: dc, label: d.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''), long: d.toLocaleDateString('fr-FR', { weekday: 'long' }), a, b });
+    }
+    return { pairs, curTot, prevSame, prevTot };
+  }, [today, orders, moves, cost]);
+  const diff = curTot - prevSame, pct = prevSame ? Math.round((diff / Math.abs(prevSame)) * 100) : null;
+  return (
+    <div className="card stack-s">
+      <h2>{cost ? 'Bénéfice brut' : "Chiffre d'affaires"} : cette semaine / semaine dernière</h2>
+      <div className="cmp-sum small muted">
+        <span>Cette semaine (jusqu’à aujourd’hui) : <strong className="num" style={{ color: 'var(--ink)' }}>{fmtAr(curTot)}</strong></span>
+        <span>Semaine dernière, mêmes jours : <strong className="num" style={{ color: 'var(--ink)' }}>{fmtAr(prevSame)}</strong></span>
+        <span className={diff >= 0 ? 'pos' : 'neg'} style={{ fontWeight: 700 }}>{diff >= 0 ? '▲' : '▼'} {fmtAr(Math.abs(diff))}{pct != null ? ` (${diff >= 0 ? '+' : '−'}${Math.abs(pct)} %)` : ''}</span>
+        <span>Semaine dernière entière : {fmtAr(prevTot)}</span>
+      </div>
+      <CompareChart title="Cette semaine et semaine dernière" pairs={pairs} format={fmtAr} aLabel="Semaine dernière" bLabel="Cette semaine" />
+    </div>
   );
 }
 

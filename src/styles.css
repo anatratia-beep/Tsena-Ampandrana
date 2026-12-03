@@ -1540,3 +1540,16 @@ a.bell { text-decoration: none; }
 .pay-detail { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); text-align: left; font-size: 12px; display: grid; gap: 4px; min-width: 260px; }
 .pay-detail-row { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
 .pay-detail-total { border-top: 1px solid var(--line); padding-top: 4px; font-weight: 700; }
+/* Graphique : semaine dernière / cette semaine */
+.cmp-legend { display: flex; gap: 16px; justify-content: flex-end; margin-bottom: 4px; color: var(--muted); }
+.cmp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cmp-dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.cmp-a, .cmp-bar-a { background: var(--lav-2); fill: var(--lav-2); }
+.cmp-b, .cmp-bar-b { background: var(--brand); fill: var(--brand); }
+.cmp-bar-a.is-neg, .cmp-bar-b.is-neg { fill: var(--danger); }
+.chart svg g.is-hover .cmp-bar-a, .chart svg g.is-hover .cmp-bar-b { opacity: .8; }
+.cmp-sum { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; }
+.cmp-sum strong { font-size: 18px; }
+.cmp-pct { font-size: 11px; font-weight: 700; }
+.cmp-pct.up { fill: var(--ok, #1f7a4d); }
+.cmp-pct.down { fill: var(--danger); }
