@@ -1615,3 +1615,5 @@ a.bell { text-decoration: none; }
 .stat-grid .card.stat.boostc { padding: 16px 18px; }
 .stat-grid .card.stat.boostc::before { display: none; }
 .stat-grid .card.stat.boostc::after { content: ''; left: auto; top: auto; right: -30px; bottom: -30px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); transform: none; }
+
+.sm-cell.sm-click-net { font: inherit; text-align: left; border: 0; cursor: pointer; align-content: start; }
