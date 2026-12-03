@@ -44,8 +44,10 @@ const TABS: { key: string; label: string; statuses: OrderStatus[]; match?: (o: O
   { key: 'terminees', label: 'Terminées', statuses: CLOSED, match: (o) => !needsSettlement(o) },
   { key: 'annulees', label: 'Annulées', statuses: ['cancelled'] },
   { key: 'toutes', label: 'Toutes', statuses: ['new', 'confirmed', 'ready', 'out', 'delivered', 'partial', 'refused', 'cancelled'] },
+  // Commandes (et ventes en boutique) avec au moins un article dont le produit n'a pas de page (« Sans page » de la Situation par page).
+  { key: 'sanspage', label: 'Sans page', statuses: ['new', 'confirmed', 'ready', 'out', 'delivered', 'partial', 'refused'], match: (o) => o.lines.some((l) => !l.isChoice && !variantPage(l.variantId)) },
 ];
-const DONE_TABS = ['terminees', 'annulees', 'toutes'];
+const DONE_TABS = ['terminees', 'annulees', 'toutes', 'sanspage'];
 /** Filtre « Paiement » : impayés, payés, argent encore chez le livreur, moyen de paiement. */
 const PAY_FILTERS: { value: string; label: string; test: (o: Order) => boolean }[] = [
   { value: '', label: 'Tous les paiements', test: () => true },
@@ -136,7 +138,7 @@ function OrderList({ tabKey }: { tabKey?: string }) {
   // Filtres de l'onglet : livreur, page, recherche (et période pour les commandes terminées / annulées).
   // Recherche : priorité aux correspondances exactes (« PH6 » ne ramène pas « PH60 ») quand il y en a.
   const exactOnly = useMemo(() => !!q.trim() && orders.some((o) => !isWalkIn(o) && matchExact(orderText(o), q)), [orders, q]);
-  const base = (o: Order) => !isWalkIn(o) && scope.mine(o) && (!courierF || o.courierId === courierF) && (!pageF || hasPage(o, pageF)) && payTest(o) && (!payOn || paidIn(o).length > 0) && (!q.trim() || (exactOnly ? matchExact(orderText(o), q) : matchQuery(orderText(o), q)));
+  const base = (o: Order) => (tab.key === 'sanspage' || !isWalkIn(o)) && scope.mine(o) && (!courierF || o.courierId === courierF) && (!pageF || hasPage(o, pageF)) && payTest(o) && (!payOn || paidIn(o).length > 0) && (!q.trim() || (exactOnly ? matchExact(orderText(o), q) : matchQuery(orderText(o), q)));
   const list = useMemo(() => orders
     .filter((o) => base(o) && inTab(tab, o))
     .filter((o) => (done && q.trim()) || inPeriod(o.createdAt, period))
@@ -161,8 +163,8 @@ function OrderList({ tabKey }: { tabKey?: string }) {
       <div className="tabs" role="tablist">
         {(() => { const n = prospects.filter((x) => x.status === 'open' && scope.mine({ createdBy: x.ownerId, createdByName: x.ownerName }) && bucketOf(x) !== 'later').length; return <button role="tab" aria-selected={tabKey === 'suivre'} onClick={() => switchTab('suivre')}>À suivre{n ? <span className="tab-count tab-count-hot">{n}</span> : null}</button>; })()}
         {TABS.map((t) => {
-          const n = orders.filter((o) => !isWalkIn(o) && scope.mine(o) && inTab(t, o)).length;
-          return <button key={t.key} role="tab" aria-selected={tabKey !== 'suivre' && tab.key === t.key} onClick={() => switchTab(t.key)}>{t.label}{!DONE_TABS.includes(t.key) && n ? <span className={`tab-count ${t.key === 'regler' ? 'tab-count-hot' : ''}`}>{n}</span> : null}</button>;
+          const n = orders.filter((o) => (t.key === 'sanspage' || !isWalkIn(o)) && scope.mine(o) && inTab(t, o)).length;
+          return <button key={t.key} role="tab" aria-selected={tabKey !== 'suivre' && tab.key === t.key} onClick={() => switchTab(t.key)}>{t.label}{(!DONE_TABS.includes(t.key) || t.key === 'sanspage') && n ? <span className={`tab-count ${t.key === 'regler' || t.key === 'sanspage' ? 'tab-count-hot' : ''}`}>{n}</span> : null}</button>;
         })}
       </div>
       {tabKey === 'suivre' ? <ProspectList /> : <>
@@ -196,9 +198,9 @@ function OrderList({ tabKey }: { tabKey?: string }) {
             ...g.items.map((o) => regler ? (
             <li key={o.id} className="row-check">
               <input type="checkbox" aria-label={`Sélectionner ${o.number}`} checked={sel.includes(o.id)} onChange={(e) => setSel(e.target.checked ? [...sel, o.id] : sel.filter((x) => x !== o.id))} />
-              <ul className="list" style={{ flex: 1, minWidth: 0 }}><OrderRow o={o} paidIn={payOn ? paidIn(o) : undefined} /></ul>
+              <ul className="list" style={{ flex: 1, minWidth: 0 }}><OrderRow o={o} paidIn={payOn ? paidIn(o) : undefined} noPage={tab.key === 'sanspage'} /></ul>
             </li>
-          ) : <OrderRow key={o.id} o={o} paidIn={payOn ? paidIn(o) : undefined} />)])}</ul>
+          ) : <OrderRow key={o.id} o={o} paidIn={payOn ? paidIn(o) : undefined} noPage={tab.key === 'sanspage'} />)])}</ul>
         )}
       </div>
       </>}
@@ -210,7 +212,7 @@ function OrderList({ tabKey }: { tabKey?: string }) {
   );
 }
 
-export function OrderRow({ o, paidIn }: { o: Order; paidIn?: Payment[] }) {
+export function OrderRow({ o, paidIn, noPage }: { o: Order; paidIn?: Payment[]; noPage?: boolean }) {
   const zone = get<Zone>('zones', o.zoneId || '');
   const courier = get<Courier>('couriers', o.courierId || '');
   const firstV = o.lines[0] && get<Variant>('variants', o.lines[0].variantId);
@@ -229,6 +231,7 @@ export function OrderRow({ o, paidIn }: { o: Order; paidIn?: Payment[] }) {
           </div>
           <p className="small muted">{o.number}{o.phone ? ` · ${fmtPhone(o.phone)}` : ''} · {zone?.name || 'Zone ?'}{o.place ? ` — ${o.place}` : ''}</p>
           <p className="small muted">{fmtNum(totalQty(o))} article(s){o.lines.some((l) => l.isChoice) ? ` + ${o.lines.filter((l) => l.isChoice).reduce((s, l) => s + l.qty, 0)} en choix` : ''}{courier ? ` · ${courier.name}` : ''} · {fmtDateTime(o.createdAt)}</p>
+          {noPage && <p className="small nopage-who"><span className="nopage-seller"><Icon name="user" size={14} /> {o.createdByName || 'Vendeur inconnu'}</span> {o.lines.filter((l) => !l.isChoice && !variantPage(l.variantId)).map((l) => `${get<Product>('products', get<Variant>('variants', l.variantId)?.productId || '')?.name ?? 'Article supprimé'} × ${l.qty}`).join(' · ')}</p>}
           {paidIn && paidIn.length > 0 && <p className="small"><Badge tone="ok">Payé à cette date</Badge> {paidIn.map((p) => `${fmtAr(p.amount)} ${PAY_METHODS[p.method]}${restTag(o, p) ? ` (${restTag(o, p)})` : ''}`).join(' · ')}</p>}
           {needsSettlement(o) && <p className="small"><Badge tone="warn">À régler avec {courier?.name ?? 'le livreur'}</Badge> le livreur doit verser {fmtAr(settleRow(o).e)}</p>}
           {['delivered', 'partial', 'refused'].includes(o.status) && (() => { const fs = feeState(o); return fs !== 'none' ? <p className="small fee-line">Frais livreur {fmtAr(courierSplit(o).fee)} · <Badge tone={FEE_STATE[fs].tone}>{FEE_STATE[fs].label}</Badge></p> : null; })()}
