@@ -15,7 +15,7 @@ import { dueProspects } from './prospects';
 import { reportsDue } from '../pages/BossReport';
 import { sentReport } from './dayReport';
 import { isPageSeller, orderPagesOf, productPage, userPages } from './scope';
-import { currentUser } from './auth';
+import { currentUser, managesOwnPassword } from './auth';
 import { fmtAr } from './catalog';
 import { allPages, boostDues, boostOwners, deadlineText, pageName } from './boosts';
 
@@ -57,7 +57,7 @@ export const hiddenNotifs = () => getMeta<Hidden>('notifHidden', {});
 export function useNotifications() {
   const can = useCan();
   const orders = useTable<Order>('orders'); const moves = useTable('cashMoves'); const recs = useTable<Recurring>('recurring');
-  const products = useTable<Product>('products'); const sm = useTable('stockMoves'); const conflicts = useTable<any>('syncConflicts'); const payouts = useTable('payouts'); const prospects = useTable('prospects'); const couriers = useTable<Courier>('couriers'); const settles = useTable('courierSettlements'); const auditRows = useTable<any>('audit'); const readings = useTable('boostReadings'); const boostsT = useTable('boosts'); const dayReps = useTable('dayReports');
+  const products = useTable<Product>('products'); const sm = useTable('stockMoves'); const conflicts = useTable<any>('syncConflicts'); const payouts = useTable('payouts'); const prospects = useTable('prospects'); const couriers = useTable<Courier>('couriers'); const settles = useTable('courierSettlements'); const auditRows = useTable<any>('audit'); const readings = useTable('boostReadings'); const boostsT = useTable('boosts'); const dayReps = useTable('dayReports'); const users = useTable('users');
   const snoozes = useMeta<Snoozes>('notifSnooze', {});
   const hidden = useMeta<Hidden>('notifHidden', {});
   const reportSent = useMeta<Record<string, string>>('reportSent', {});
@@ -151,9 +151,14 @@ export function useNotifications() {
       const last = [lastFile, lastCloud].filter(Boolean).sort().pop();
       if (!last || Date.now() - new Date(last).getTime() > 7 * 86400_000) out.push({ id: 'sauvegarde', level: 'info', title: last ? 'Pas de sauvegarde depuis plus de 7 jours' : 'Aucune sauvegarde faite', href: '#/parametres/sauvegarde' });
     }
+    // Mot de passe provisoire / question secrète : dans les notifications (plus de bandeau sur l'accueil).
+    if (me0 && managesOwnPassword(me0) && (me0.mustChangePassword || !me0.secretAnswerHash)) {
+      const what = [me0.mustChangePassword ? 'mot de passe provisoire' : '', !me0.secretAnswerHash ? 'question secrète' : ''].filter(Boolean).join(' et ');
+      out.push({ id: 'compte', level: 'info', title: `Mon compte : ${what} à régler`, text: `${me0.mustChangePassword ? 'Votre compte utilise encore le mot de passe provisoire. ' : ''}${!me0.secretAnswerHash ? 'Aucune question secrète n’est définie.' : ''}`.trim(), href: '#/compte' });
+    }
     const rank: Record<Level, number> = { urgent: 0, important: 1, info: 2 };
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
-  }, [orders, moves, recs, products, sm, conflicts, payouts, prospects, couriers, settles, auditRows, readings, boostsT, dayReps, reportSent, lastFile, lastCloud, minute]);
+  }, [orders, moves, recs, products, sm, conflicts, payouts, prospects, couriers, settles, auditRows, readings, boostsT, dayReps, reportSent, lastFile, lastCloud, minute, users]);
   const now = new Date().toISOString();
   return list.filter((n) => !hidden[notifSig(n)]).map((n) => ({ ...n, until: snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
 }

@@ -19,7 +19,7 @@ import { useMyScope } from '../lib/scope';
 import { firstPayDay, payDay, situation, type PageSit } from '../lib/situation';
 import { daySynthesis } from '../lib/synthesis';
 import type { Courier, PayMethod } from '../lib/orders';
-import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
+import { roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
 import { useMeta, useTable } from '../lib/db';
 import { allDeltas } from '../lib/boosts';
 import { usdRate } from '../lib/payouts';
@@ -50,8 +50,6 @@ function Board() {
   const lastFile = useMeta<string | null>('lastFileBackup', null);
   const lastCloud = useMeta<string | null>('lastCloudBackup', null);
   const lastBackup = [lastFile, lastCloud].filter(Boolean).sort().pop() ?? undefined;
-  const session = useMeta<{ at: string } | null>('session', null);
-  const hiddenFor = useMeta<string | null>('secretNoticeHidden', null);
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir';
   const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -69,17 +67,6 @@ function Board() {
   return (
     <>
       <PageHead title={`${hello}, ${me.fullName.split(' ')[0]}`} subtitle={<span style={{ textTransform: 'capitalize' }}>{today}</span>} />
-      {managesOwnPassword(me) && (me.mustChangePassword || !me.secretAnswerHash) && hiddenFor !== session?.at && (
-        <div className="notice">
-          <Icon name="key" />
-          <span style={{ flex: 1 }}>
-            {me.mustChangePassword ? 'Votre compte utilise encore le mot de passe provisoire. ' : ''}
-            {!me.secretAnswerHash ? 'Aucune question secrète n’est définie. ' : ''}
-            <a href="#/compte">Régler maintenant dans Mon compte</a>
-          </span>
-          <IconButton icon="x" label="Masquer jusqu’à la prochaine connexion" onClick={() => setMeta('secretNoticeHidden', session?.at ?? 'x')} />
-        </div>
-      )}
 
       {/* Ordre de l'accueil : résumé, dépenses et bénéfice (+ graphique), trésorerie et stock, commandes, meilleures ventes, situation par page, ventes, argent/stock/alertes, stock faible, mise en route. */}
       {(can('reports.view') || can('treasury.view')) ? <><ManagerSummary /><ManagerMoney /><ManagerChart /><ManagerTreasury /></> : can('orders.create') || can('pos.sell') ? <>{me.roleId === 'role-manager' && <ManagerSummary />}<SellerBoard name={me.fullName} /></> : null}
