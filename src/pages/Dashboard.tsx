@@ -330,15 +330,18 @@ function TreasuryDay() {
   const fmtD = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   const when = from === to ? (to === today ? 'aujourd’hui' : `le ${fmtD(to)}`) : `du ${fmtD(from)} au ${fmtD(to)}`;
   return (
-    <div className="card stack-s">
-      <div className="row-between"><h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entrée {when}</span></h2><PeriodPicker value={per} onChange={setPer} idp="tr" /></div>
-      <table className="kv-table"><tbody>
-        {rows.map((r) => <tr key={r.a}><td>{ACCOUNTS[r.a]}</td><td className={r.v < 0 ? 'neg' : ''}>{fmtAr(r.v)}</td></tr>)}
-        <tr><td>À verser par les livreurs <span className="small muted">(commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées)</span></td><td>{fmtAr(due)}</td></tr>
-        {Math.round(rest) !== 0 && <tr><td>Pas encore payé par le client</td><td>{fmtAr(rest)}</td></tr>}
-        <tr className="total"><td>Total = chiffre d’affaires</td><td>{fmtAr(ca)}</td></tr>
-      </tbody></table>
-      <a className="small" href="#/tresorerie">Voir la trésorerie ›</a>
+    <div className="card trz">
+      <div className="trz-head">
+        <div><h2>Trésorerie</h2><span className="small muted">Entrées {when}</span></div>
+        <PeriodPicker value={per} onChange={setPer} idp="tr" />
+      </div>
+      <ul className="trz-list">
+        {rows.map((r) => <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>)}
+        <li className="trz-due"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs<small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small></span><b className="num">{fmtAr(due)}</b></li>
+        {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
+      </ul>
+      <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
+      <a className="small trz-link" href="#/tresorerie">Voir la trésorerie ›</a>
     </div>
   );
 }

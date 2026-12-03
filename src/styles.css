@@ -1553,3 +1553,24 @@ a.bell { text-decoration: none; }
 .cmp-pct { font-size: 11px; font-weight: 700; }
 .cmp-pct.up { fill: var(--ok, #1f7a4d); }
 .cmp-pct.down { fill: var(--danger); }
+
+/* Trésorerie de l'accueil */
+.trz { display: flex; flex-direction: column; gap: 12px; }
+.trz-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.trz-head h2 { margin: 0; }
+.trz-head .period-picker { flex-wrap: nowrap; }
+.trz-head .period-picker label { display: none; }
+.trz-head .period-picker .field { min-width: 150px; flex: 0 1 170px; }
+.trz-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.trz-list li { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.trz-list li:last-child { border-bottom: 0; }
+.trz-list li span { display: flex; flex-direction: column; font-weight: 500; }
+.trz-list li small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.trz-list li b { font-weight: 700; white-space: nowrap; }
+.trz-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.trz-cash { background: #2E9D62; } .trz-mvola { background: #F2B200; } .trz-orange { background: #F26B1D; } .trz-airtel { background: #D6202A; }
+.trz-card, .trz-bank { background: var(--brand); } .trz-due-dot { background: var(--lav-2); border: 2px solid var(--brand); } .trz-rest { background: var(--muted); }
+.trz-due { background: color-mix(in srgb, var(--lav-2) 25%, transparent); border-radius: 10px; border-bottom: 0 !important; padding-left: 8px !important; padding-right: 8px !important; margin-top: 4px; }
+.trz-total { display: flex; justify-content: space-between; align-items: center; background: #E6DDF8; border-radius: 12px; padding: 12px 14px; font-weight: 800; letter-spacing: .04em; }
+.trz-total b { font-size: 1.25rem; letter-spacing: 0; }
+.trz-link { align-self: flex-end; }
