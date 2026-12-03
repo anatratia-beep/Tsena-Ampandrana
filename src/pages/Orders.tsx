@@ -198,9 +198,9 @@ function OrderList({ tabKey }: { tabKey?: string }) {
             ...g.items.map((o) => regler ? (
             <li key={o.id} className="row-check">
               <input type="checkbox" aria-label={`Sélectionner ${o.number}`} checked={sel.includes(o.id)} onChange={(e) => setSel(e.target.checked ? [...sel, o.id] : sel.filter((x) => x !== o.id))} />
-              <ul className="list" style={{ flex: 1, minWidth: 0 }}><OrderRow o={o} paidIn={payOn ? paidIn(o) : undefined} /></ul>
+              <ul className="list" style={{ flex: 1, minWidth: 0 }}><OrderRow o={o} paidIn={payOn ? paidIn(o) : undefined} noPage={tab.key === 'sanspage'} /></ul>
             </li>
-          ) : <OrderRow key={o.id} o={o} paidIn={payOn ? paidIn(o) : undefined} />)])}</ul>
+          ) : <OrderRow key={o.id} o={o} paidIn={payOn ? paidIn(o) : undefined} noPage={tab.key === 'sanspage'} />)])}</ul>
         )}
       </div>
       </>}
@@ -212,7 +212,7 @@ function OrderList({ tabKey }: { tabKey?: string }) {
   );
 }
 
-export function OrderRow({ o, paidIn }: { o: Order; paidIn?: Payment[] }) {
+export function OrderRow({ o, paidIn, noPage }: { o: Order; paidIn?: Payment[]; noPage?: boolean }) {
   const zone = get<Zone>('zones', o.zoneId || '');
   const courier = get<Courier>('couriers', o.courierId || '');
   const firstV = o.lines[0] && get<Variant>('variants', o.lines[0].variantId);
@@ -231,6 +231,7 @@ export function OrderRow({ o, paidIn }: { o: Order; paidIn?: Payment[] }) {
           </div>
           <p className="small muted">{o.number}{o.phone ? ` · ${fmtPhone(o.phone)}` : ''} · {zone?.name || 'Zone ?'}{o.place ? ` — ${o.place}` : ''}</p>
           <p className="small muted">{fmtNum(totalQty(o))} article(s){o.lines.some((l) => l.isChoice) ? ` + ${o.lines.filter((l) => l.isChoice).reduce((s, l) => s + l.qty, 0)} en choix` : ''}{courier ? ` · ${courier.name}` : ''} · {fmtDateTime(o.createdAt)}</p>
+          {noPage && <p className="small nopage-who"><span className="nopage-seller"><Icon name="user" size={14} /> {o.createdByName || 'Vendeur inconnu'}</span> {o.lines.filter((l) => !l.isChoice && !variantPage(l.variantId)).map((l) => `${get<Product>('products', get<Variant>('variants', l.variantId)?.productId || '')?.name ?? 'Article supprimé'} × ${l.qty}`).join(' · ')}</p>}
           {paidIn && paidIn.length > 0 && <p className="small"><Badge tone="ok">Payé à cette date</Badge> {paidIn.map((p) => `${fmtAr(p.amount)} ${PAY_METHODS[p.method]}${restTag(o, p) ? ` (${restTag(o, p)})` : ''}`).join(' · ')}</p>}
           {needsSettlement(o) && <p className="small"><Badge tone="warn">À régler avec {courier?.name ?? 'le livreur'}</Badge> le livreur doit verser {fmtAr(settleRow(o).e)}</p>}
           {['delivered', 'partial', 'refused'].includes(o.status) && (() => { const fs = feeState(o); return fs !== 'none' ? <p className="small fee-line">Frais livreur {fmtAr(courierSplit(o).fee)} · <Badge tone={FEE_STATE[fs].tone}>{FEE_STATE[fs].label}</Badge></p> : null; })()}
