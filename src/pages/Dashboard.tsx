@@ -298,7 +298,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
  *  où se trouve l'argent (compte de la boutique, chez le livreur, pas encore payé). Total = CA : une commande
  *  annulée ou retournée disparaît d'elle-même. */
 function TreasuryDay() {
-  const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today'));
+  const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today')); const [info, setInfo] = useState(false);
   const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
   const sets = useTable<CourierSettlement>('courierSettlements');
   const { rows, due, rest, ca } = useMemo(() => {
@@ -327,17 +327,15 @@ function TreasuryDay() {
       .map((a) => ({ a, v: m.get(a) ?? 0 }));
     return { rows, due, rest, ca };
   }, [from, to, orders, moves, sets]);
-  const fmtD = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-  const when = from === to ? (to === today ? 'aujourd’hui' : `le ${fmtD(to)}`) : `du ${fmtD(from)} au ${fmtD(to)}`;
   return (
     <div className="card trz">
       <div className="trz-head">
-        <div><h2>Trésorerie</h2><span className="small muted">Entrées {when}</span></div>
+        <h2>Trésorerie</h2>
         <PeriodPicker value={per} onChange={setPer} idp="tr" />
       </div>
       <ul className="trz-list">
         {rows.map((r) => <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>)}
-        <li className="trz-due"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs<small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small></span><b className="num">{fmtAr(due)}</b></li>
+        <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>
         {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>

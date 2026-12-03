@@ -1574,3 +1574,6 @@ a.bell { text-decoration: none; }
 .trz-total { display: flex; justify-content: space-between; align-items: center; background: #E6DDF8; border-radius: 12px; padding: 12px 14px; font-weight: 800; letter-spacing: .04em; }
 .trz-total b { font-size: 1.25rem; letter-spacing: 0; }
 .trz-link { align-self: flex-end; }
+.trz-i { font-style: normal; color: var(--muted); font-size: 13px; }
+.trz-list li span { display: block; }
+.trz-list li small { display: block; }
