@@ -1622,4 +1622,7 @@ a.bell { text-decoration: none; }
   background: linear-gradient(140deg, #8B5CF6, #5B3FD0); box-shadow: 0 6px 16px rgba(124, 77, 255, .28); }
 .btn.sit-fold:hover { color: #fff; filter: brightness(1.08); }
 .btn.sit-fold[aria-expanded="true"] { background: #EFEAFE; color: #5B3FD0; box-shadow: none; }
-.situation-card:has(.sit-fold[aria-expanded="false"]) { border-left: 5px solid #7C4DFF; background: linear-gradient(90deg, #F4F0FF, #fff 60%); }
+.situation-card:has(.sit-fold[aria-expanded="false"]) { border: 0; color: #fff;
+  background: radial-gradient(120% 220% at 100% 0%, #FF7AB6 0%, transparent 50%), linear-gradient(120deg, #8B5CF6, #5B3FD0); box-shadow: 0 8px 22px rgba(124, 77, 255, .28); }
+.situation-card:has(.sit-fold[aria-expanded="false"]) h2 { color: #fff; }
+.situation-card:has(.sit-fold[aria-expanded="false"]) .btn.sit-fold { background: #fff; color: #5B3FD0; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
