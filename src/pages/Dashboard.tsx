@@ -10,13 +10,13 @@ import { OrderRow } from './Orders';
 import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/insights';
 import { messagesByPage } from '../lib/boosts';
 import { addDays, mondayOf } from '../lib/money';
-import { ACCOUNTS, courierBalance, today as todayYmd, type AccountId, type CashMove, type CourierSettlement, type FinanceCategory, dayOf } from '../lib/money';
+import { ACCOUNTS, courierBalance, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart, CompareChart, type Pair } from '../ui/chart';
 import { Delta } from './Reports';
 import { useMyScope } from '../lib/scope';
-import { situation, type PageSit } from '../lib/situation';
+import { firstPayDay, payDay, situation, type PageSit } from '../lib/situation';
 import { daySynthesis } from '../lib/synthesis';
 import type { Courier, PayMethod } from '../lib/orders';
 import { managesOwnPassword, roleOf, SUPERADMIN_ID, useCan, useCurrentUser, type User, useMe } from '../lib/auth';
@@ -294,33 +294,39 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   );
 }
 
+const ACCOUNT_OF: Record<PayMethod, AccountId> = { cash: 'cash', mvola: 'mvola', orange: 'orange', airtel: 'airtel', card: 'card' };
 /** Trésorerie avec sa propre période (Aujourd'hui par défaut) : le chiffre d'affaires de la période réparti selon
  *  où se trouve l'argent (compte de la boutique, chez le livreur, pas encore payé). Total = CA : une commande
  *  annulée ou retournée disparaît d'elle-même. */
 function TreasuryDay() {
   const today = todayYmd(); const [per, setPer] = useState<Period>(() => defaultPeriod('today')); const [info, setInfo] = useState(false);
   const from = per.from ?? '2000-01-01', to = per.to ?? today; const orders = useTable<Order>('orders'); const moves = useTable('cashMoves');
-  const sets = useTable<CourierSettlement>('courierSettlements');
+  const sets = useTable('courierSettlements');
   const { rows, due, rest, ca } = useMemo(() => {
     // Chiffre d'affaires de la période, commande par commande (annulations et retours déjà déduits).
-    const byOrder = new Map<string, { o: Order; r: number }>();
-    for (const l of salesLedger(from, to)) { const x = byOrder.get(l.order.id) ?? { o: l.order, r: 0 }; x.r += l.amount; byOrder.set(l.order.id, x); }
-    const setAcc = new Map<string, AccountId>();
-    for (const st of sets) for (const id of st.orderIds || []) setAcc.set(id, st.account);
+    const byOrder = new Map<string, { o: Order; r: number; day: string }>();
+    for (const l of salesLedger(from, to)) { const x = byOrder.get(l.order.id) ?? { o: l.order, r: 0, day: l.day }; x.r += l.amount; if (l.kind === 'sale' && l.day < x.day) x.day = l.day; byOrder.set(l.order.id, x); }
+    // Même règle que « Situation par page » : l'argent reçu (jour de la vente, puis 1er et 2ème paiement), plafonné
+    // à la valeur des articles ; les espèces encore chez le livreur ne sont pas reçues.
     const m = new Map<AccountId, number>(); let due = 0, rest = 0, ca = 0;
-    const add = (k: AccountId | 'due' | 'rest', v: number) => { if (k === 'due') due += v; else if (k === 'rest') rest += v; else m.set(k, (m.get(k) ?? 0) + v); };
-    for (const { o, r } of byOrder.values()) {
+    const add = (k: AccountId, v: number) => m.set(k, (m.get(k) ?? 0) + v);
+    for (const { o, r, day } of byOrder.values()) {
       ca += r;
-      // Où se trouve l'argent de cette commande : réparti au prorata de ce qui a été payé.
-      const parts = new Map<AccountId | 'due', number>();
-      for (const p of o.payments || []) {
-        const k: AccountId | 'due' = p.receivedBy === 'shop' ? (p.method as AccountId) : o.courierSettledAt ? setAcc.get(o.id) ?? 'cash' : 'due';
-        parts.set(k, (parts.get(k) ?? 0) + p.amount);
+      if (r <= 0.5) continue;
+      const same: Partial<Record<PayMethod, number>> = {}, p1: Partial<Record<PayMethod, number>> = {}, p2: Partial<Record<PayMethod, number>> = {};
+      const p1Day = firstPayDay(day);
+      for (const pay of o.payments || []) {
+        const d = payDay(o, pay); if (!d) continue;
+        const b = d <= day ? same : d <= p1Day ? p1 : p2; b[pay.method] = (b[pay.method] ?? 0) + pay.amount;
       }
-      const paid = [...parts.values()].reduce((t, v) => t + v, 0);
-      if (paid <= 0) { add(o.courierId && o.dispatchedAt && !o.courierSettledAt && !isPickupZone(o.zoneId) ? 'due' : 'rest', r); continue; }
-      let left = r; const ks = [...parts.keys()];
-      ks.forEach((k, i) => { const v = i === ks.length - 1 ? left : Math.round((r * parts.get(k)!) / paid); left -= v; add(k, v); });
+      const tot = (b: Partial<Record<PayMethod, number>>) => Object.values(b).reduce((t, x) => t + (x ?? 0), 0);
+      const pos = (b: Partial<Record<PayMethod, number>>) => Object.values(b).reduce((t, x) => t + Math.max(0, x ?? 0), 0);
+      const sameTot = Math.max(0, tot(same)), l1 = tot(p1), l2 = tot(p2);
+      const counted = Math.max(0, Math.min(sameTot + l1 + l2, r));
+      const tS = Math.min(sameTot, counted), t1 = Math.min(Math.max(0, l1), counted - tS), t2 = Math.max(0, counted - tS - t1);
+      for (const [b, t] of [[same, tS], [p1, t1], [p2, t2]] as const) { const ps = pos(b); if (ps) for (const k of Object.keys(b) as PayMethod[]) add(ACCOUNT_OF[k], (t * Math.max(0, b[k] ?? 0)) / ps); }
+      const left = r - counted;
+      if (left > 0.5) { if (o.courierId && o.dispatchedAt && !o.courierSettledAt && !isPickupZone(o.zoneId)) due += left; else rest += left; }
     }
     const rows = (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
       .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
