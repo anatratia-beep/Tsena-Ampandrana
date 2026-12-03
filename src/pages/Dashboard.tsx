@@ -193,7 +193,6 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   const readings = useTable('boostReadings');
   const msgs = useMemo(() => messagesByPage(from, to), [from, to, readings]);
   const msgTotal = [...msgs.values()].reduce((t, n) => t + n, 0);
-  const bal = balances();
   const stock = stockValue();
   const purchases = pendingPurchases();
   const courierDue = couriers.reduce((t, c) => t + Math.max(0, courierBalance(c.id).due), 0);
@@ -265,7 +264,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
   if (part === 'treasury') return (
     <div className="grid-2" style={{ alignItems: 'start' }}>
         {can('treasury.view') && (
-          <TreasuryDay from={from} to={to} totalNow={Object.values(bal).reduce((t, v) => t + v, 0) + courierDue} />
+          <TreasuryDay from={from} to={to} courierDue={courierDue} />
         )}
         <div className="card stack-s">
           <h2>Stock et arrivages</h2>
@@ -297,7 +296,7 @@ function ManagerBoard({ part }: { part: 'summary' | 'sales' | 'money' | 'chart' 
 }
 
 /** Trésorerie de la période choisie (Aujourd'hui par défaut) : argent entré et sorti par compte. */
-function TreasuryDay({ from, to, totalNow }: { from: string; to: string; totalNow: number }) {
+function TreasuryDay({ from, to, courierDue }: { from: string; to: string; courierDue: number }) {
   const today = todayYmd(); const orders = useTable('orders'); const moves = useTable('cashMoves');
   const rows = useMemo(() => {
     const m = new Map<AccountId, { in: number; out: number }>();
@@ -307,20 +306,20 @@ function TreasuryDay({ from, to, totalNow }: { from: string; to: string; totalNo
       m.set(f.account, r);
     }
     return (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
-      .filter((a) => ['cash', 'mvola', 'orange'].includes(a) || m.get(a))
+      .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
       .map((a) => ({ a, ...(m.get(a) ?? { in: 0, out: 0 }) }));
   }, [from, to, orders, moves]);
   const fmtD = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   const when = from === to ? (to === today ? 'aujourd’hui' : `le ${fmtD(to)}`) : `du ${fmtD(from)} au ${fmtD(to)}`;
-  const tin = rows.reduce((t, r) => t + r.in, 0), tout = rows.reduce((t, r) => t + r.out, 0);
+  const tin = rows.reduce((t, r) => t + r.in, 0);
   return (
     <a className="card stack-s" href="#/tresorerie" style={{ textDecoration: 'none', color: 'inherit' }}>
-      <h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· {when}</span></h2>
-      <table className="kv-table tr-day"><thead><tr><th></th><th>Entré</th><th>Sorti</th><th>Net</th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.a}><td>{({ cash: 'Espèces', orange: 'Orange' } as Partial<Record<AccountId, string>>)[r.a] ?? ACCOUNTS[r.a]}</td><td className="pos">{r.in ? `+${fmtAr(r.in)}` : '—'}</td><td className="neg">{r.out ? `−${fmtAr(r.out)}` : '—'}</td><td className={r.in - r.out < 0 ? 'neg' : ''}>{fmtAr(r.in - r.out)}</td></tr>)}
-        <tr className="total"><td>Total</td><td className="pos">+{fmtAr(tin)}</td><td className="neg">−{fmtAr(tout)}</td><td className={tin - tout < 0 ? 'neg' : ''}>{fmtAr(tin - tout)}</td></tr>
+      <h2>Trésorerie <span className="muted" style={{ fontWeight: 500, fontSize: '0.8em' }}>· entré {when}</span></h2>
+      <table className="kv-table"><tbody>
+        {rows.map((r) => <tr key={r.a}><td>{ACCOUNTS[r.a]}</td><td>{fmtAr(r.in)}</td></tr>)}
+        <tr><td>À verser par les livreurs</td><td>{fmtAr(courierDue)}</td></tr>
+        <tr className="total"><td>Total</td><td>{fmtAr(tin + courierDue)}</td></tr>
       </tbody></table>
-      <span className="small muted">Solde total actuel (avec l’argent chez les livreurs) : {fmtAr(totalNow)} · détail ›</span>
     </a>
   );
 }

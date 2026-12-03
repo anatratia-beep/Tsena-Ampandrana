@@ -467,8 +467,6 @@ button.stat { text-align: left; font: inherit; color: inherit; cursor: pointer; 
 .kv-table td { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .kv-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; padding-left: 12px; }
 .kv-table tr.total td { font-size: 1.05rem; border-bottom: 0; }
-.tr-day th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; padding: 0 0 4px 12px; }
-.tr-day td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; padding-left: 12px; }
 .kv-table td.sub { padding-left: 16px; color: var(--muted); }
 a.btn { text-decoration: none; }
 .stat-strong { border-color: var(--brand); background: var(--brand-soft); }
