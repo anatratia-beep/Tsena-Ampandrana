@@ -623,7 +623,9 @@ function OrderDetail({ id }: { id: string }) {
   const [unpaidPay, setUnpaidPay] = useState<Payment | null>(null); // Responsable : « payé » cliqué mais argent pas reçu
   const [unpaidPick, setUnpaidPick] = useState(false);
   const paidList = (o?.payments || []).filter((p) => p.amount > 0);
-  const canFixPay = can('users.manage') || can('records.correct') || can('handover.receive');
+  // Crayon ✏️ d'un paiement : les vendeurs seulement le jour de la vente ; ensuite Responsable / super admin seulement.
+  const payBoss = canEditPayDate() || can('users.manage') || can('records.correct');
+  const canFixPay = payBoss || (!!o && saleDay(o) === todayYmdLocal() && (can('handover.receive') || can('orders.create')));
   const [swapLine, setSwapLine] = useState<OrderLine | null>(null);
   const [relinkLine, setRelinkLine] = useState<OrderLine | null>(null);
   const [priceLine, setPriceLine] = useState<OrderLine | null>(null); // Responsable : corriger le prix d'un article

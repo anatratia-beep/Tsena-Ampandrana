@@ -568,6 +568,10 @@ export async function editPayment(o: Order, paymentId: string, ch: { amount: num
   const ref = ch.ref?.trim() || undefined;
   const by = ch.receivedBy ?? old.receivedBy;
   if (by === 'courier' && !o.courierId && !old.courierId) throw new Error('Aucun livreur sur cette commande.');
+  // Après le jour de la vente, seuls le Responsable et le super admin corrigent un paiement (la référence reste libre).
+  const sd = dayOf((isWalkIn(o) || !o.dispatchedAt ? o.createdAt : o.dispatchedAt) || o.createdAt);
+  if (!canEditPayDate() && !can('records.correct') && sd !== dayOf(new Date().toISOString()) && (old.amount !== ch.amount || old.method !== ch.method || old.receivedBy !== by))
+    throw new Error('Le jour de la vente est passé : seul le Responsable peut corriger ce paiement.');
   const parts: string[] = [];
   if (old.amount !== ch.amount || old.method !== ch.method) parts.push(`${old.amount.toLocaleString('fr-FR')} Ar (${PAY_METHODS[old.method]}) → ${ch.amount.toLocaleString('fr-FR')} Ar (${PAY_METHODS[ch.method]})`);
   if ((old.ref || undefined) !== ref) parts.push(old.ref ? `réf. ${old.ref} → ${ref ?? 'aucune'}` : `réf. ajoutée : ${ref}`);
