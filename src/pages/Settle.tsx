@@ -4,7 +4,10 @@ import { useState } from 'react';
 import { bizNow, save } from '../lib/db';
 import { fmtAr, parseNum, parseAr } from '../lib/catalog';
 import { courierSplit, orderLabel, type Courier, type Order } from '../lib/orders';
-import { ACCOUNTS, ACCOUNT_IDS, courierBalance, settleCourier, type AccountId } from '../lib/money';
+import { ACCOUNTS, ACCOUNT_IDS, courierBalance, dayOf, mondayOf, settleCourier, today, type AccountId } from '../lib/money';
+
+/** « Argent déjà reçu » : proposé seulement pour des commandes livrées avant cette semaine (lundi). */
+const oldOnly = (orders: Order[]) => orders.length > 0 && orders.every((o) => dayOf(o.returnedAt || o.dispatchedAt || o.createdAt) < mondayOf(today()));
 import { Button, Modal, SelectField, TextField, toast } from '../ui/kit';
 import { Icon } from '../ui/icons';
 
@@ -27,7 +30,9 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
   const [amount, setAmount] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountId>('cash');
   const [note, setNote] = useState('');
-  const [already, setAlready] = useState(false);
+  const canAlready = oldOnly(orders);
+  const [alreadyPick, setAlready] = useState(false);
+  const already = canAlready && alreadyPick;
   const [busy, setBusy] = useState(false);
   const collect = rows.reduce((t, r) => t + r.x.toCollect, 0);
   const feeKept = rows.reduce((t, r) => t + r.x.feeKept, 0);
@@ -80,8 +85,8 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
           {b.carry !== 0 && <div><span>Reste des fois précédentes</span><strong className="num">{b.carry > 0 ? '+ ' : '− '}{fmtAr(Math.abs(b.carry))}</strong></div>}
           <div><span>g. Frais qui reviennent au livreur{feeOwed ? ` (dont ${fmtAr(feeOwed)} payés à la boutique par le client)` : ''}</span><strong className="num">{fmtAr(feeAll)}</strong></div>
         </div>
-        <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
-          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les commandes dont l’argent (et les frais du livreur) est déjà réglé : rien n’entre en caisse, rien ne reste dû, chaque paiement compte au jour de la livraison.</span></span></label>
+        {canAlready && <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
+          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les commandes dont l’argent (et les frais du livreur) est déjà réglé : rien n’entre en caisse, rien ne reste dû, chaque paiement compte au jour de la livraison.</span></span></label>}
         {!already && <>
         <SelectField label="g. Les frais du livreur sont payés…" required value={feeChoice} onChange={setFeeChoice} options={[
           { value: 'retenue', label: 'Gardés par le livreur sur l’argent versé' },
@@ -109,7 +114,9 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
  */
 export function BulkSettleModal({ couriers, orders, onClose, onDone }: { couriers: Courier[]; orders: Order[]; onClose: () => void; onDone?: () => void }) {
   const [account, setAccount] = useState<AccountId>('cash');
-  const [already, setAlready] = useState(false);
+  const canAlready = oldOnly(orders);
+  const [alreadyPick, setAlready] = useState(false);
+  const already = canAlready && alreadyPick;
   const [busy, setBusy] = useState(false);
   const groups = couriers.map((c) => {
     const os = orders.filter((o) => o.courierId === c.id), rows = os.map(settleRow), b = courierBalance(c.id);
@@ -140,8 +147,8 @@ export function BulkSettleModal({ couriers, orders, onClose, onDone }: { courier
           <tbody>{groups.map((g) => <tr key={g.c.id}><td><strong>{g.c.name}</strong></td><td className="t-num">{g.rows.length}</td><td className="t-num"><strong>{fmtAr(g.expected)}</strong></td></tr>)}</tbody>
           <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{n}</td><td className="t-num">{fmtAr(total)}</td></tr></tfoot>
         </table></div>
-        <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
-          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les anciennes commandes dont l’argent a déjà été remis : rien n’entre en caisse aujourd’hui, et chaque paiement compte au jour de la livraison.</span></span></label>
+        {canAlready && <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
+          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les anciennes commandes dont l’argent a déjà été remis : rien n’entre en caisse aujourd’hui, et chaque paiement compte au jour de la livraison.</span></span></label>}
         {!already && <SelectField label="Argent reçu sur" value={account} onChange={(v) => setAccount(v as AccountId)} options={ACCOUNT_IDS.map((a) => ({ value: a, label: ACCOUNTS[a] }))} />}
         {skipped > 0 && <p className="small muted">{skipped} commande(s) sans livreur ne sont pas réglées ici.</p>}
         <div className="notice"><Icon name="alert" /><span>Chaque livreur est réglé avec le montant attendu, frais gardés par le livreur. Les commandes sortent de « À régler » et ne comptent plus comme « chez le livreur ». Pour un montant différent, réglez ce livreur seul (filtre Livreur).</span></div>
