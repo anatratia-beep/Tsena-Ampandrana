@@ -327,16 +327,18 @@ function TreasuryDay() {
   }, [from, to, moves]);
   const exp = [...outBy.values()].reduce((t, v) => t + v, 0);
   const [showOut, setShowOut] = useState(false);
-  const { rows, due, rest, ca } = useMemo(() => {
+  const { rows, due, rest, ca, paidC } = useMemo(() => {
     // Chiffre d'affaires de la période, commande par commande (annulations et retours déjà déduits).
     const byOrder = new Map<string, { o: Order; r: number; day: string }>();
     for (const l of salesLedger(from, to)) { const x = byOrder.get(l.order.id) ?? { o: l.order, r: 0, day: l.day }; x.r += l.amount; if (l.kind === 'sale' && l.day < x.day) x.day = l.day; byOrder.set(l.order.id, x); }
     // Même règle que « Situation par page » : l'argent reçu (jour de la vente, puis 1er et 2ème paiement), plafonné
     // à la valeur des articles ; les espèces encore chez le livreur ne sont pas reçues.
-    const m = new Map<AccountId, number>(); let due = 0, rest = 0, ca = 0;
+    const m = new Map<AccountId, number>(); let due = 0, rest = 0, ca = 0, paidC = 0;
     const add = (k: AccountId, v: number) => m.set(k, (m.get(k) ?? 0) + v);
     for (const { o, r, day } of byOrder.values()) {
       ca += r;
+      // Affichage seulement (pas dans le total) : argent encaissé par le livreur sur les commandes de la période déjà réglées.
+      if (o.courierSettledAt) for (const pay of o.payments || []) if (pay.receivedBy === 'courier') paidC += pay.amount;
       if (r <= 0.5) continue;
       const same: Partial<Record<PayMethod, number>> = {}, p1: Partial<Record<PayMethod, number>> = {}, p2: Partial<Record<PayMethod, number>> = {};
       const p1Day = firstPayDay(day);
@@ -356,7 +358,7 @@ function TreasuryDay() {
     const rows = (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
       .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
       .map((a) => ({ a, v: m.get(a) ?? 0 }));
-    return { rows, due, rest, ca };
+    return { rows, due, rest, ca, paidC };
   }, [from, to, orders, moves, sets]);
   return (
     <div className="card trz">
@@ -373,6 +375,7 @@ function TreasuryDay() {
             : <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>;
         })}
         <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>
+        {info && paidC > 0.5 && <li className="trz-paidc" style={{ color: 'var(--ok, #1a7f37)', fontSize: '.85em' }}><i className="trz-dot" style={{ visibility: 'hidden' }} /><span>✓ Déjà payé par les livreurs</span><b className="num">{fmtAr(paidC)}</b></li>}
         {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
