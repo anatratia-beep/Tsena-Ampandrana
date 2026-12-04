@@ -132,7 +132,7 @@ function dayCalc(date: string) {
   const sum = (f: (d: PageDay) => number) => rows.reduce((t, d) => t + f(d), 0);
   const feeBy = { mvola: sum((d) => d.feeBy.mvola), orange: sum((d) => d.feeBy.orange), airtel: sum((d) => d.feeBy.airtel) };
   const calc: Record<CountField, number> = {
-    // Même chiffre que le tableau du versement : MVola / Orange des ventes du jour (même notés plus tard), sans les règlements de jours précédents,
+    // Même chiffre que le tableau du versement : ventes du jour seulement (sans les règlements de jours précédents),
     // correction ✏️ prise en compte.
     // Espèces = total du tableau par page (espèces du jour + 1er + 2ème paiement), comme l'Excel.
     cash: sum((d) => { const c = dayCash(d); return c.shown + c.n1 + c.n2; }), mvola: sum((d) => mobDay(d, 'mvola')),
@@ -438,9 +438,7 @@ function RestFollow({ date }: { date: string }) {
 
 /** MVola / Orange / Airtel des ventes du jour seulement (sans frais livreurs) : les règlements de ventes des jours
  *  précédents reçus ce jour-là ne sont pas comptés, ils s'affichent en détail sous le chiffre. */
-const mobSum = (xs: { method: string; amount: number }[], m: string) => xs.filter((x) => x.method === m).reduce((t, x) => t + x.amount, 0);
-/** + MVola / Orange / Airtel de ces ventes notés un jour suivant (client qui a payé, saisie faite plus tard) : comptés le jour de la vente. */
-const mobCalc = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => d.pay[m] - d.feeBy[m] - mobSum(d.mobOld, m) + mobSum(d.mobLate ?? [], m);
+const mobCalc = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => d.pay[m] - d.feeBy[m] - d.mobOld.filter((x) => x.method === m).reduce((t, x) => t + x.amount, 0);
 /** Montant affiché et totalisé : la correction saisie à la main (✏️) si elle existe, sinon le calcul. */
 const mobDay = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => mobFixOf(d.date, d.user.id, m) ?? mobCalc(d, m);
 const ddmmyy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}`;
@@ -457,8 +455,6 @@ function MobCell({ d, m }: { d: SellerDay; m: FixField }) {
   const [open, setOpen] = useState(false);
   const mob = m === 'mvola' || m === 'orange' || m === 'airtel';
   const old = mob ? d.mobOld.filter((x) => x.method === m) : [], n = old.reduce((t, x) => t + x.amount, 0);
-  const late = mob ? (d.mobLate ?? []).filter((x) => x.method === m) : [], nl = late.reduce((t, x) => t + x.amount, 0);
-  const [openL, setOpenL] = useState(false);
   // 1er / 2ème paiement : détail des commandes (double-clic sur la case ou lien « détail »).
   const step = m === 'n1' ? 1 : m === 'n2' ? 2 : 0;
   // Réservé au responsable (et au super-admin).
@@ -501,10 +497,8 @@ function MobCell({ d, m }: { d: SellerDay; m: FixField }) {
         {items.length > 0 && <IconButton icon={det ? 'chevronUp' : 'chevronDown'} label={`${det ? 'Masquer' : 'Voir'} le détail du ${FIX_LABELS[m]} (${d.user.fullName})`} onClick={() => setDet(!det)} />}
       </div>
       {fix != null && <div className="small muted">calculé {fmtAr(calc)} · <button type="button" className="link-btn small" disabled={busy} onClick={() => save(null)}>remettre</button></div>}
-      {late.length > 0 && <div><button type="button" className="link-btn small" aria-expanded={openL} onClick={() => setOpenL(!openL)}>dont noté plus tard {fmtAr(nl)}</button></div>}
-      {openL && <div className="small muted" style={{ whiteSpace: 'nowrap' }}>{late.map((x, i) => <div key={i}>{x.page} : {fmtAr(x.amount)}{x.number ? ` (${x.number})` : ''}, noté le {ddmmyy(x.day)}</div>)}</div>}
       {old.length > 0 && <div><button type="button" className="link-btn small" aria-expanded={open} onClick={() => setOpen(!open)}>règlements {fmtAr(n)}</button></div>}
-      {open && <div className="small muted" style={{ whiteSpace: 'nowrap' }}>{old.map((x, i) => <div key={i}>{x.page} le {ddmmyy(x.day)} : {fmtAr(x.amount)}{x.number ? ` (${x.number})` : ''} · compté le {ddmmyy(x.day)}</div>)}</div>}
+      {open && <div className="small muted" style={{ whiteSpace: 'nowrap' }}>{old.map((x, i) => <div key={i}>{x.page} le {ddmmyy(x.day)} : {fmtAr(x.amount)}{x.number ? ` (${x.number})` : ''}</div>)}</div>}
 
       {det && <div className="pay-detail">{items.map((x, i) => <div key={i} className="pay-detail-row"><span><a href={`#/commandes/${x.orderId}`} onClick={(e) => e.stopPropagation()}>{x.number || 'commande'}</a>{x.client ? ` · ${x.client}` : ''}<span className="muted"> · vente du {ddmmyy(x.day)}{x.by === 'livreur' ? ' · via livreur' : ''}</span></span><strong className="num">{fmtAr(x.amount)}</strong></div>)}
         <div className="pay-detail-row pay-detail-total"><span>Total</span><strong className="num">{fmtAr(items.reduce((t, x) => t + x.amount, 0))}</strong></div></div>}

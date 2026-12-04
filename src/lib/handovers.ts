@@ -67,9 +67,6 @@ export interface SellerDay {
   /** MVola / Orange / Airtel reçus ce jour-là pour des ventes des jours précédents (règlements), sans les frais livreurs :
    *  pas dans les colonnes MVola / Orange du versement (ventes du jour seulement), seulement en détail. */
   mobOld: MobOld[];
-  /** MVola / Orange / Airtel des ventes de ce jour notés un jour suivant (le client a payé, la saisie est venue plus tard) :
-   *  comptés dans les colonnes MVola / Orange du jour de la vente. `day` = jour où le paiement a été noté. */
-  mobLate: MobOld[];
   /** Détail des espèces des 1er / 2ème paiements du reste (commande, client, jour de vente, montant sans frais livreur). Affichage. */
   cashOldItems?: CashOld[];
   /** Ventes pas encore encaissées (à ce jour) : colis en livraison, argent chez le livreur, client qui doit encore. */
@@ -137,7 +134,6 @@ export function sellerDay(u: User, date: string): SellerDay {
   let shopCash = 0, courierCash = 0, fees = 0, outParcels = 0, cashOld = 0, cash1 = 0, cash2 = 0, fee1 = 0, fee2 = 0;
   const feeBy = { mvola: 0, orange: 0, airtel: 0 };
   const mobOld: MobOld[] = [];
-  const mobLate: MobOld[] = [];
   const cashOldItems: CashOld[] = [];
   const pending: PendingSale[] = [];
   for (const o of all<Order>('orders')) {
@@ -150,10 +146,6 @@ export function sellerDay(u: User, date: string): SellerDay {
     for (const p of o.payments || []) {
       // Espèces encaissées par le livreur : comptées le jour où il les verse (règlement), pas le jour de la livraison.
       if (p.method === 'cash' && p.receivedBy === 'courier') continue;
-      if ((p.method === 'mvola' || p.method === 'orange' || p.method === 'airtel') && o.status !== 'cancelled' && saleDay(o) === date && dayOf(p.at) > date) {
-        const f = p.receivedBy === 'courier' ? feeOfCourierPay(o, p.amount) : feeInShopPay(o, p.amount);
-        mobLate.push({ orderId: o.id, number: o.number || '', page: pageLabel(o.lines?.[0] ? variantPage(o.lines[0].variantId) || '_' : '_'), day: dayOf(p.at), method: p.method, amount: p.amount - f });
-      }
       if (dayOf(p.at) !== date) continue;
       pay[p.method] += p.amount;
       if (p.method === 'cash') { shopCash += p.amount; if (old) cashOld += p.amount; oldCash(p.amount); const f = feeInShopPay(o, p.amount); if (f) { fees += f; if (old) cashOld -= f; oldFee(f); } oldItem(p.amount - f, 'boutique'); }
@@ -182,7 +174,7 @@ export function sellerDay(u: User, date: string): SellerDay {
   return {
     user: u, date, pages: list, sales, orders: seen.size, pay, shopCash, courierCash, fees, expenses, expenseMoves,
     // Les dépenses sont débitées de la caisse de la boutique, pas du versement du vendeur.
-    toPay: pay.cash - fees, mobile: pay.mvola + pay.orange + pay.airtel, outParcels, cashOld, cash1, cash2, fee1, fee2, feeBy, feeMobile: feeBy.mvola + feeBy.orange + feeBy.airtel, mobOld: mobOld.sort((a, b) => a.day.localeCompare(b.day)), mobLate: mobLate.sort((a, b) => a.day.localeCompare(b.day)), cashOldItems: cashOldItems.sort((a, b) => a.day.localeCompare(b.day)),
+    toPay: pay.cash - fees, mobile: pay.mvola + pay.orange + pay.airtel, outParcels, cashOld, cash1, cash2, fee1, fee2, feeBy, feeMobile: feeBy.mvola + feeBy.orange + feeBy.airtel, mobOld: mobOld.sort((a, b) => a.day.localeCompare(b.day)), cashOldItems: cashOldItems.sort((a, b) => a.day.localeCompare(b.day)),
     pending: pending.sort((a, b) => a.day.localeCompare(b.day) || (a.o.number || '').localeCompare(b.o.number || '')),
     handover: h?.status === 'received' ? h : undefined,
   };
@@ -246,7 +238,7 @@ export function pagesOfDay(date: string): PageDay[] {
     if (!r) {
       const name = pageLabel(pageId);
       r = { pageId, sellers: [], ids: new Set(), names: new Set(), user: { id: pageKey(pageId), fullName: name } as User, date, pages: [{ pageId, name, sales: 0 }], sales: 0, orders: 0,
-        pay: { cash: 0, mvola: 0, orange: 0, airtel: 0, card: 0 }, shopCash: 0, courierCash: 0, fees: 0, expenses: 0, expenseMoves: [], toPay: 0, mobile: 0, outParcels: 0, cashOld: 0, cash1: 0, cash2: 0, fee1: 0, fee2: 0, feeMobile: 0, feeBy: { mvola: 0, orange: 0, airtel: 0 }, mobOld: [], mobLate: [], pending: [] };
+        pay: { cash: 0, mvola: 0, orange: 0, airtel: 0, card: 0 }, shopCash: 0, courierCash: 0, fees: 0, expenses: 0, expenseMoves: [], toPay: 0, mobile: 0, outParcels: 0, cashOld: 0, cash1: 0, cash2: 0, fee1: 0, fee2: 0, feeMobile: 0, feeBy: { mvola: 0, orange: 0, airtel: 0 }, mobOld: [], pending: [] };
       rows.set(pageId, r);
     }
     return r;
@@ -268,10 +260,6 @@ export function pagesOfDay(date: string): PageDay[] {
     const add = (f: (r: PageDay, k: number) => void) => { for (const [p, k] of share) { const r = row(p); f(r, k); rows.get(p)!.names.add(u.fullName); } };
     for (const p of o.payments || []) {
       if (p.method === 'cash' && p.receivedBy === 'courier') continue;
-      if ((p.method === 'mvola' || p.method === 'orange' || p.method === 'airtel') && o.status !== 'cancelled' && saleDay(o) === date && dayOf(p.at) > date) {
-        const fl = p.receivedBy === 'courier' ? feeOfCourierPay(o, p.amount) : feeInShopPay(o, p.amount), ml = p.method;
-        add((r, k) => { r.mobLate.push({ orderId: o.id, number: o.number || '', page: r.user.fullName, day: dayOf(p.at), method: ml, amount: (p.amount - fl) * k }); });
-      }
       if (dayOf(p.at) !== date) continue;
       // Mobile Money noté « encaissé par le livreur » : l'argent arrive sur le téléphone de la boutique, mais le livreur y a
       // pris ses frais ; on retire sa part des frais de ce paiement (et non des espèces) pour ne pas gonfler MVola / Orange.
@@ -290,7 +278,7 @@ export function pagesOfDay(date: string): PageDay[] {
   for (const h of all<Handover>('handovers')) if (h.date === date && h.status === 'received' && h.userId.startsWith('page:')) row(h.userId.slice(5));
   const list = [...rows.values()].map(({ ids, names, ...r }) => {
     r.orders = ids.size; r.sellers = [...names].sort((a, b) => a.localeCompare(b, 'fr'));
-    r.mobOld.sort((a, b) => a.day.localeCompare(b.day)); r.mobLate.sort((a, b) => a.day.localeCompare(b.day));
+    r.mobOld.sort((a, b) => a.day.localeCompare(b.day));
     r.cashOldItems?.sort((a, b) => a.day.localeCompare(b.day));
     r.toPay = r.pay.cash - r.fees; r.mobile = r.pay.mvola + r.pay.orange + r.pay.airtel;
     const h = handoverOf(r.user.id, date); r.handover = h?.status === 'received' ? h : undefined;
