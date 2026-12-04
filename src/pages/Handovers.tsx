@@ -127,7 +127,7 @@ function Boards({ date, view }: { date: string; view: 'page' | 'seller' }) {
  * Chiffres calculés d'un jour (toutes les pages). MVola / Orange / Airtel : ventes seulement, sans les frais livreurs que
  * les clients ont payés sur ces téléphones (feeBy, à rendre aux livreurs).
  */
-function dayCalc(date: string) {
+export function dayCalc(date: string) {
   const rows = pagesOfDay(date).filter((d) => d.pageId !== '_'); // « Sans page » : pas compté (voir PageBoard)
   const sum = (f: (d: PageDay) => number) => rows.reduce((t, d) => t + f(d), 0);
   const feeBy = { mvola: sum((d) => d.feeBy.mvola), orange: sum((d) => d.feeBy.orange), airtel: sum((d) => d.feeBy.airtel) };
