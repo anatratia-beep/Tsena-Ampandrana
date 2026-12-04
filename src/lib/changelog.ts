@@ -2,6 +2,9 @@
 // La plus récente en premier. `date` : AAAA-MM-JJ.
 export interface Release { date: string; items: string[] }
 export const CHANGELOG: Release[] = [
+  { date: '2026-12-04', items: [
+    'Synchronisation : chaque appareil vérifie toutes les 20 minutes qu’il a bien tous les articles, pages, arrivages, mouvements de stock et commandes du cloud, et récupère ceux qui lui manquent. Un gros arrivage enregistré pendant des ventes pouvait être « sauté » par un appareil : ses articles y apparaissaient « Sans page » et le stock était faux.',
+  ] },
   { date: '2026-11-26', items: [
     'Nouvel assistant IA : une bulle en bas à droite répond aux questions sur le logiciel et sur vos données (ventes, stock, commandes, livreurs, dépenses…), en lecture seule et selon vos droits. À activer par l’administrateur dans Paramètres → Intelligence artificielle.',
   ] },

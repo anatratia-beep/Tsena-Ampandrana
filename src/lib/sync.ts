@@ -1,7 +1,7 @@
 // Synchronisation avec le cloud (Supabase) : envoie les modifications locales,
 // récupère celles des autres appareils. Toutes les 15 s, et juste après chaque saisie.
 import { useSyncExternalStore } from 'react';
-import { all, applyRemote, getMeta, readMetaFresh, outboxClear, outboxCount, outboxEntries, getRaw, save, setMeta, setWriteHook, type BaseRecord, type SyncConflictLog } from './db';
+import { all, applyRemote, getMeta, readMetaFresh, outboxClear, outboxCount, outboxEntries, getRaw, save, setMeta, setWriteHook, type BaseRecord, type SyncConflictLog, type TableName } from './db';
 
 export interface CloudConfig {
   url: string;
@@ -255,6 +255,37 @@ export async function syncNow(manual?: unknown): Promise<void> {
       fixedSkew += list.length;
     };
 
+    // Rattrapage (toutes les 20 min) : une grosse écriture lente (ex. un arrivage de 300 articles) peut recevoir des
+    // numéros plus petits que des ventes enregistrées pendant qu'elle s'écrit ; un appareil qui a reçu ces ventes entre-
+    // temps « sautait » alors l'arrivage (articles inconnus → « Sans page », stock faux). On compare donc la liste des
+    // fiches du cloud (numéro et version seulement, quelques Ko) avec celles d'ici et on télécharge ce qui manque.
+    const catchUp = async () => {
+      if (Date.now() - getMeta<number>('catchUpAt', 0) < 20 * 60_000) return;
+      const since = new Date(Date.now() - 10 * 86_400_000).toISOString();
+      const plan: [TableName, string][] = [
+        ['categories', ''], ['products', ''], ['variants', ''],
+        ...(['purchases', 'receptions', 'stockMoves', 'orders', 'customers', 'cashMoves', 'handovers', 'courierSettlements'] as TableName[]).map((t) => [t, `&updated_at=gte.${encodeURIComponent(since)}`] as [TableName, string]),
+      ];
+      for (const [tbl, extra] of plan) {
+        const miss: string[] = [];
+        for (let off = 0; ; off += 1000) {
+          const res = check402(await fetch(`${cfg.url}/rest/v1/records?select=id,v:data->_v&tbl=eq.${tbl}${extra}&order=id&offset=${off}&limit=1000`, { headers: headers(cfg) }));
+          if (!res.ok) return;
+          const list: { id: string; v: unknown }[] = await res.json();
+          for (const x of list) { const r = getRaw(tbl, x.id); if (!r || (typeof x.v === 'number' && Number(r._v ?? 0) < x.v)) miss.push(x.id); }
+          if (list.length < 1000) break;
+        }
+        for (let i = 0; i < miss.length; i += 50) {
+          const part = miss.slice(i, i + 50).map((x) => `"${x.replace(/"/g, '')}"`).join(',');
+          const res = check402(await fetch(`${cfg.url}/rest/v1/records?select=tbl,id,data,rev&tbl=eq.${tbl}&id=in.(${encodeURIComponent(part)})`, { headers: headers(cfg) }));
+          if (!res.ok) return;
+          const r = await applyRemote(await res.json(), 'sync');
+          received += r.applied; conflicts.push(...r.conflicts);
+        }
+      }
+      await setMeta('catchUpAt', Date.now());
+    };
+
     // Réception d'abord ; si elle échoue, on envoie quand même les ventes de cet appareil, puis on signale l'erreur.
     let pullError: unknown = null;
     try { await pull(); } catch (e) { pullError = e; }
@@ -263,6 +294,7 @@ export async function syncNow(manual?: unknown): Promise<void> {
     if (pullError) throw pullError;
     await pull();                                   // confirme : ce qui revient du cloud est fusionné à nouveau
     if (await outboxCount()) { await push(); if (rejected.length) { await reconcile(); await push(); } await pull(); }
+    await catchUp().catch((e) => { if (e?.name === 'CloudQuotaError') throw e; }); // un rattrapage raté sera refait au prochain passage
 
     // 3. Conflits réels (même champ modifié ici hors ligne et sur un autre appareil) : gardés pour vérification.
     if (conflicts.length) {
