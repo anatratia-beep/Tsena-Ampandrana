@@ -4,10 +4,16 @@ import { useState } from 'react';
 import { bizNow, save } from '../lib/db';
 import { fmtAr, parseNum, parseAr } from '../lib/catalog';
 import { courierSplit, orderLabel, type Courier, type Order } from '../lib/orders';
-import { ACCOUNTS, ACCOUNT_IDS, courierBalance, dayOf, mondayOf, settleCourier, today, type AccountId } from '../lib/money';
+import { ACCOUNTS, ACCOUNT_IDS, addDays, courierBalance, dayOf, mondayOf, settleCourier, today, type AccountId } from '../lib/money';
 
-/** « Argent déjà reçu » : proposé seulement pour des commandes livrées avant cette semaine (lundi). */
-const oldOnly = (orders: Order[]) => orders.length > 0 && orders.every((o) => dayOf(o.returnedAt || o.dispatchedAt || o.createdAt) < mondayOf(today()));
+/**
+ * « Argent déjà reçu » : s'applique seulement aux commandes livrées avant le vendredi de la semaine dernière (leur argent,
+ * 1er et 2ème paiement compris, a déjà été remis). Celles de vendredi, samedi et de cette semaine entrent en caisse normalement
+ * (2ème paiement de vendredi, 1er et 2ème paiement de samedi tombent cette semaine).
+ */
+const oldCutoff = () => addDays(mondayOf(today()), -3);
+const isOld = (o: Order) => dayOf(o.returnedAt || o.dispatchedAt || o.createdAt) < oldCutoff();
+const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 import { Button, Modal, SelectField, TextField, toast } from '../ui/kit';
 import { Icon } from '../ui/icons';
 
@@ -24,15 +30,19 @@ export function settleRow(o: Order) {
 
 export function SettleModal({ courier, orders, onClose, onDone }: { courier: Courier; orders: Order[]; onClose: () => void; onDone?: () => void }) {
   const b = courierBalance(courier.id);
-  const rows = orders.map(settleRow);
+  const all = orders.map(settleRow);
+  const hasOld = all.some((r) => isOld(r.o));
+  const [alreadyPick, setAlready] = useState(false);
+  const already = hasOld && alreadyPick;
+  // Cochée : les anciennes commandes sont réglées à part (sans caisse) ; le calcul ci-dessous ne porte que sur les autres.
+  const oldRows = already ? all.filter((r) => isOld(r.o)) : [];
+  const rows = already ? all.filter((r) => !isOld(r.o)) : all;
+  const oldNet = oldRows.reduce((t, r) => t + r.x.toCollect - r.x.feeOwed, 0);
   const [mode, setMode] = useState<FeeMode>('retenue');
   const [feeAccount, setFeeAccount] = useState<AccountId>('cash');
   const [amount, setAmount] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountId>('cash');
   const [note, setNote] = useState('');
-  const canAlready = oldOnly(orders);
-  const [alreadyPick, setAlready] = useState(false);
-  const already = canAlready && alreadyPick;
   const [busy, setBusy] = useState(false);
   const collect = rows.reduce((t, r) => t + r.x.toCollect, 0);
   const feeKept = rows.reduce((t, r) => t + r.x.feeKept, 0);
@@ -40,11 +50,11 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
   const feeOwed = rows.reduce((t, r) => t + r.x.feeOwed, 0);
   const inHand = collect + feeKept;
   const expected = Math.max(0, b.carry + (mode === 'retenue' ? collect - feeOwed : inHand));
-  // « Argent déjà reçu » : tout a déjà été remis (frais du livreur compris), rien en caisse, rien ne reste dû sur ces commandes.
-  const n = already ? collect - feeOwed : amount == null ? expected : parseAr(amount) ?? 0;
-  const payFees = !already && mode === 'apart' ? feeAll : 0;
-  const after = already ? b.carry : b.carry + collect - feeOwed - n + payFees;
-  const gap = already ? 0 : n - expected;
+  const none = !rows.length; // seulement des anciennes commandes (argent déjà reçu)
+  const n = none ? 0 : amount == null ? expected : parseAr(amount) ?? 0;
+  const payFees = !none && mode === 'apart' ? feeAll : 0;
+  const after = none ? b.carry : b.carry + collect - feeOwed - n + payFees;
+  const gap = none ? 0 : n - expected;
   const tot = { a: rows.reduce((t, r) => t + r.a, 0), b: feeAll, c: rows.reduce((t, r) => t + r.c, 0), d: rows.reduce((t, r) => t + r.prepaid, 0) };
   const feeChoice = mode === 'apart' ? `apart:${feeAccount}` : mode;
   const setFeeChoice = (v: string) => { if (v.startsWith('apart:')) { setMode('apart'); setFeeAccount(v.slice(6) as AccountId); } else setMode(v as FeeMode); setAmount(null); };
@@ -54,24 +64,31 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
     setBusy(true);
     try {
       const label = mode === 'retenue' ? 'frais retenus par le livreur' : mode === 'apart' ? `frais payés à part (${ACCOUNTS[feeAccount]})` : 'frais différés (compte du livreur)';
-      await settleCourier(courier, rows.map((r) => r.o.id), n, account, [`${rows.length} commande(s)`, already ? 'argent déjà reçu' : label, note.trim()].filter(Boolean).join(' · '), { alreadyReceived: already });
+      if (oldRows.length) {
+        await settleCourier(courier, oldRows.map((r) => r.o.id), oldNet, 'cash', [`${oldRows.length} ancienne(s) commande(s) · argent déjà reçu`, note.trim()].filter(Boolean).join(' · '), { alreadyReceived: true });
+        const oldFee = oldRows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: 'kept' as const }));
+        if (oldFee.length) await save('orders', oldFee);
+      }
+      if (rows.length) {
+      await settleCourier(courier, rows.map((r) => r.o.id), n, account, [`${rows.length} commande(s)`, label, note.trim()].filter(Boolean).join(' · '));
       if (payFees > 0) await settleCourier(courier, [], -payFees, feeAccount, 'Frais de livraison payés au livreur');
       const at = bizNow();
-      const feeUpd = rows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: already || mode === 'retenue' || (mode === 'plustard' && after <= 0 && gap <= -feeAll + 1) ? 'kept' as const : mode === 'apart' ? 'paid' as const : 'deferred' as const, ...(mode === 'apart' ? { feePaidAt: at, feePaidHow: ACCOUNTS[feeAccount] } : {}) }));
+      const feeUpd = rows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: mode === 'retenue' || (mode === 'plustard' && after <= 0 && gap <= -feeAll + 1) ? 'kept' as const : mode === 'apart' ? 'paid' as const : 'deferred' as const, ...(mode === 'apart' ? { feePaidAt: at, feePaidHow: ACCOUNTS[feeAccount] } : {}) }));
       if (feeUpd.length) await save('orders', feeUpd);
-      toast(`${rows.length} commande(s) réglée(s) avec ${courier.name}`);
+      }
+      toast(`${all.length} commande(s) réglée(s) avec ${courier.name}`);
       onDone?.(); onClose();
     } catch (e: any) { toast(e?.message ?? String(e), 'error'); }
     setBusy(false);
   }
 
   return (
-    <Modal wide title={`Règlement avec ${courier.name} — ${rows.length} commande(s)`} onClose={onClose}
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button busy={busy} icon="check" disabled={!rows.length || (gap !== 0 && !note.trim())} onClick={validate}>{already ? 'Valider (argent déjà reçu)' : `Valider le règlement (${fmtAr(n)})`}</Button></>}>
+    <Modal wide title={`Règlement avec ${courier.name} — ${all.length} commande(s)`} onClose={onClose}
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button busy={busy} icon="check" disabled={!all.length || (gap !== 0 && !note.trim())} onClick={validate}>{none ? 'Valider (argent déjà reçu)' : `Valider le règlement (${fmtAr(n)})`}</Button></>}>
       <div className="stack">
-        <ul className="settle-list">{rows.map((r) => (
+        <ul className="settle-list">{[...oldRows, ...rows].map((r) => (
           <li key={r.o.id}>
-            <div><strong>{r.o.number}</strong> <span className="small muted">{orderLabel(r.o)}</span>
+            <div><strong>{r.o.number}</strong>{already && isOld(r.o) ? <> <span className="badge badge-neutral">déjà reçu · pas en caisse</span></> : null} <span className="small muted">{orderLabel(r.o)}</span>
               <div className="small muted">articles {fmtAr(r.a)} · frais {fmtAr(r.x.fee)}{r.prepaid ? ` · déjà payé ${fmtAr(r.prepaid)}` : ''}</div></div>
             <strong className="num">{fmtAr(r.e)}</strong>
           </li>
@@ -85,9 +102,9 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
           {b.carry !== 0 && <div><span>Reste des fois précédentes</span><strong className="num">{b.carry > 0 ? '+ ' : '− '}{fmtAr(Math.abs(b.carry))}</strong></div>}
           <div><span>g. Frais qui reviennent au livreur{feeOwed ? ` (dont ${fmtAr(feeOwed)} payés à la boutique par le client)` : ''}</span><strong className="num">{fmtAr(feeAll)}</strong></div>
         </div>
-        {canAlready && <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
-          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les commandes dont l’argent (et les frais du livreur) est déjà réglé : rien n’entre en caisse, rien ne reste dû, chaque paiement compte au jour de la livraison.</span></span></label>}
-        {!already && <>
+        {hasOld && <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
+          <span><strong>Argent déjà reçu pour les commandes d’avant le vendredi {ddmm(oldCutoff())} (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Ces anciennes commandes sortent de « À régler » sans rien en caisse. Celles de vendredi, samedi et de cette semaine entrent en caisse normalement.</span></span></label>}
+        {!none && <>
         <SelectField label="g. Les frais du livreur sont payés…" required value={feeChoice} onChange={setFeeChoice} options={[
           { value: 'retenue', label: 'Gardés par le livreur sur l’argent versé' },
           ...ACCOUNT_IDS.filter((x) => x !== 'bank').map((x) => ({ value: 'apart:' + x, label: `Payés à part — ${ACCOUNTS[x]}` })),
@@ -114,23 +131,25 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
  */
 export function BulkSettleModal({ couriers, orders, onClose, onDone }: { couriers: Courier[]; orders: Order[]; onClose: () => void; onDone?: () => void }) {
   const [account, setAccount] = useState<AccountId>('cash');
-  const canAlready = oldOnly(orders);
+  const hasOld = orders.some(isOld);
   const [alreadyPick, setAlready] = useState(false);
-  const already = canAlready && alreadyPick;
+  const already = hasOld && alreadyPick;
   const [busy, setBusy] = useState(false);
   const groups = couriers.map((c) => {
-    const os = orders.filter((o) => o.courierId === c.id), rows = os.map(settleRow), b = courierBalance(c.id);
+    const os = orders.filter((o) => o.courierId === c.id), all = os.map(settleRow), b = courierBalance(c.id);
+    const old = already ? all.filter((r) => isOld(r.o)) : [], rows = already ? all.filter((r) => !isOld(r.o)) : all;
     const collect = rows.reduce((t, r) => t + r.x.toCollect, 0), feeOwed = rows.reduce((t, r) => t + r.x.feeOwed, 0);
-    return { c, rows, expected: Math.max(0, b.carry + collect - feeOwed), net: collect - feeOwed };
-  }).filter((g) => g.rows.length);
+    return { c, all, old, rows, expected: rows.length ? Math.max(0, b.carry + collect - feeOwed) : 0, oldNet: old.reduce((t, r) => t + r.x.toCollect - r.x.feeOwed, 0) };
+  }).filter((g) => g.all.length);
   const skipped = orders.filter((o) => !o.courierId || !couriers.some((c) => c.id === o.courierId)).length;
-  const total = groups.reduce((t, g) => t + g.expected, 0), n = groups.reduce((t, g) => t + g.rows.length, 0);
+  const total = groups.reduce((t, g) => t + g.expected, 0), n = groups.reduce((t, g) => t + g.all.length, 0);
   async function validate() {
     setBusy(true);
     try {
       for (const g of groups) {
-        await settleCourier(g.c, g.rows.map((r) => r.o.id), already ? g.net : g.expected, account, `${g.rows.length} commande(s) · frais retenus par le livreur · règlement groupé${already ? ' · argent déjà reçu' : ''}`, { alreadyReceived: already });
-        const feeUpd = g.rows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: 'kept' as const }));
+        if (g.old.length) await settleCourier(g.c, g.old.map((r) => r.o.id), g.oldNet, 'cash', `${g.old.length} ancienne(s) commande(s) · règlement groupé · argent déjà reçu`, { alreadyReceived: true });
+        if (g.rows.length) await settleCourier(g.c, g.rows.map((r) => r.o.id), g.expected, account, `${g.rows.length} commande(s) · frais retenus par le livreur · règlement groupé`);
+        const feeUpd = g.all.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: 'kept' as const }));
         if (feeUpd.length) await save('orders', feeUpd);
       }
       toast(`${n} commande(s) réglée(s) avec ${groups.length} livreur(s)`);
@@ -144,12 +163,12 @@ export function BulkSettleModal({ couriers, orders, onClose, onDone }: { courier
       <div className="stack">
         <div className="table-wrap"><table className="table table-grid">
           <thead><tr><th>Livreur</th><th className="t-num">Commandes</th><th className="t-num">Doit verser (frais gardés)</th></tr></thead>
-          <tbody>{groups.map((g) => <tr key={g.c.id}><td><strong>{g.c.name}</strong></td><td className="t-num">{g.rows.length}</td><td className="t-num"><strong>{fmtAr(g.expected)}</strong></td></tr>)}</tbody>
+          <tbody>{groups.map((g) => <tr key={g.c.id}><td><strong>{g.c.name}</strong></td><td className="t-num">{g.all.length}{g.old.length ? <div className="small muted">dont {g.old.length} déjà reçue(s)</div> : null}</td><td className="t-num"><strong>{fmtAr(g.expected)}</strong></td></tr>)}</tbody>
           <tfoot><tr className="t-total"><td>Total</td><td className="t-num">{n}</td><td className="t-num">{fmtAr(total)}</td></tr></tfoot>
         </table></div>
-        {canAlready && <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
-          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les anciennes commandes dont l’argent a déjà été remis : rien n’entre en caisse aujourd’hui, et chaque paiement compte au jour de la livraison.</span></span></label>}
-        {!already && <SelectField label="Argent reçu sur" value={account} onChange={(v) => setAccount(v as AccountId)} options={ACCOUNT_IDS.map((a) => ({ value: a, label: ACCOUNTS[a] }))} />}
+        {hasOld && <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
+          <span><strong>Argent déjà reçu pour les commandes d’avant le vendredi {ddmm(oldCutoff())} (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Ces anciennes commandes sortent de « À régler » sans rien en caisse. Celles de vendredi, samedi et de cette semaine entrent en caisse normalement.</span></span></label>}
+        {total > 0 && <SelectField label="Argent reçu sur" value={account} onChange={(v) => setAccount(v as AccountId)} options={ACCOUNT_IDS.map((a) => ({ value: a, label: ACCOUNTS[a] }))} />}
         {skipped > 0 && <p className="small muted">{skipped} commande(s) sans livreur ne sont pas réglées ici.</p>}
         <div className="notice"><Icon name="alert" /><span>Chaque livreur est réglé avec le montant attendu, frais gardés par le livreur. Les commandes sortent de « À régler » et ne comptent plus comme « chez le livreur ». Pour un montant différent, réglez ce livreur seul (filtre Livreur).</span></div>
       </div>
