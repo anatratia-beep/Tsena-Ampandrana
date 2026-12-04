@@ -27,6 +27,7 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
   const [amount, setAmount] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountId>('cash');
   const [note, setNote] = useState('');
+  const [already, setAlready] = useState(false);
   const [busy, setBusy] = useState(false);
   const collect = rows.reduce((t, r) => t + r.x.toCollect, 0);
   const feeKept = rows.reduce((t, r) => t + r.x.feeKept, 0);
@@ -34,10 +35,11 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
   const feeOwed = rows.reduce((t, r) => t + r.x.feeOwed, 0);
   const inHand = collect + feeKept;
   const expected = Math.max(0, b.carry + (mode === 'retenue' ? collect - feeOwed : inHand));
-  const n = amount == null ? expected : parseAr(amount) ?? 0;
-  const payFees = mode === 'apart' ? feeAll : 0;
-  const after = b.carry + collect - feeOwed - n + payFees;
-  const gap = n - expected;
+  // « Argent déjà reçu » : tout a déjà été remis (frais du livreur compris), rien en caisse, rien ne reste dû sur ces commandes.
+  const n = already ? collect - feeOwed : amount == null ? expected : parseAr(amount) ?? 0;
+  const payFees = !already && mode === 'apart' ? feeAll : 0;
+  const after = already ? b.carry : b.carry + collect - feeOwed - n + payFees;
+  const gap = already ? 0 : n - expected;
   const tot = { a: rows.reduce((t, r) => t + r.a, 0), b: feeAll, c: rows.reduce((t, r) => t + r.c, 0), d: rows.reduce((t, r) => t + r.prepaid, 0) };
   const feeChoice = mode === 'apart' ? `apart:${feeAccount}` : mode;
   const setFeeChoice = (v: string) => { if (v.startsWith('apart:')) { setMode('apart'); setFeeAccount(v.slice(6) as AccountId); } else setMode(v as FeeMode); setAmount(null); };
@@ -47,10 +49,10 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
     setBusy(true);
     try {
       const label = mode === 'retenue' ? 'frais retenus par le livreur' : mode === 'apart' ? `frais payés à part (${ACCOUNTS[feeAccount]})` : 'frais différés (compte du livreur)';
-      await settleCourier(courier, rows.map((r) => r.o.id), n, account, [`${rows.length} commande(s)`, label, note.trim()].filter(Boolean).join(' · '));
+      await settleCourier(courier, rows.map((r) => r.o.id), n, account, [`${rows.length} commande(s)`, already ? 'argent déjà reçu' : label, note.trim()].filter(Boolean).join(' · '), { alreadyReceived: already });
       if (payFees > 0) await settleCourier(courier, [], -payFees, feeAccount, 'Frais de livraison payés au livreur');
       const at = bizNow();
-      const feeUpd = rows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: mode === 'retenue' || (mode === 'plustard' && after <= 0 && gap <= -feeAll + 1) ? 'kept' as const : mode === 'apart' ? 'paid' as const : 'deferred' as const, ...(mode === 'apart' ? { feePaidAt: at, feePaidHow: ACCOUNTS[feeAccount] } : {}) }));
+      const feeUpd = rows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: already || mode === 'retenue' || (mode === 'plustard' && after <= 0 && gap <= -feeAll + 1) ? 'kept' as const : mode === 'apart' ? 'paid' as const : 'deferred' as const, ...(mode === 'apart' ? { feePaidAt: at, feePaidHow: ACCOUNTS[feeAccount] } : {}) }));
       if (feeUpd.length) await save('orders', feeUpd);
       toast(`${rows.length} commande(s) réglée(s) avec ${courier.name}`);
       onDone?.(); onClose();
@@ -60,7 +62,7 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
 
   return (
     <Modal wide title={`Règlement avec ${courier.name} — ${rows.length} commande(s)`} onClose={onClose}
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button busy={busy} icon="check" disabled={!rows.length || (gap !== 0 && !note.trim())} onClick={validate}>Valider le règlement ({fmtAr(n)})</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button busy={busy} icon="check" disabled={!rows.length || (gap !== 0 && !note.trim())} onClick={validate}>{already ? 'Valider (argent déjà reçu)' : `Valider le règlement (${fmtAr(n)})`}</Button></>}>
       <div className="stack">
         <ul className="settle-list">{rows.map((r) => (
           <li key={r.o.id}>
@@ -78,6 +80,9 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
           {b.carry !== 0 && <div><span>Reste des fois précédentes</span><strong className="num">{b.carry > 0 ? '+ ' : '− '}{fmtAr(Math.abs(b.carry))}</strong></div>}
           <div><span>g. Frais qui reviennent au livreur{feeOwed ? ` (dont ${fmtAr(feeOwed)} payés à la boutique par le client)` : ''}</span><strong className="num">{fmtAr(feeAll)}</strong></div>
         </div>
+        <label className="bulk-already" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><input type="checkbox" style={{ flex: 'none', marginTop: 4 }} checked={already} onChange={(e) => setAlready(e.target.checked)} />
+          <span><strong>Argent déjà reçu (ne pas ajouter à la caisse)</strong><br /><span className="small muted">Pour les commandes dont l’argent (et les frais du livreur) est déjà réglé : rien n’entre en caisse, rien ne reste dû, chaque paiement compte au jour de la livraison.</span></span></label>
+        {!already && <>
         <SelectField label="g. Les frais du livreur sont payés…" required value={feeChoice} onChange={setFeeChoice} options={[
           { value: 'retenue', label: 'Gardés par le livreur sur l’argent versé' },
           ...ACCOUNT_IDS.filter((x) => x !== 'bank').map((x) => ({ value: 'apart:' + x, label: `Payés à part — ${ACCOUNTS[x]}` })),
@@ -88,6 +93,7 @@ export function SettleModal({ courier, orders, onClose, onDone }: { courier: Cou
           <TextField label="f. Montant versé par le livreur (Ar)" required value={amount ?? String(expected)} onChange={setAmount} inputMode="numeric" />
           <SelectField label="Reçu sur" value={account} onChange={(v) => setAccount(v as AccountId)} options={ACCOUNT_IDS.map((a) => ({ value: a, label: ACCOUNTS[a] }))} />
         </div>
+        </>}
         <TextField label={gap ? 'Remarque (écart)' : 'Remarque (facultatif)'} required={gap !== 0} value={note} onChange={setNote} />
         <div className={`notice ${gap === 0 && after === 0 ? 'notice-ok' : gap !== 0 ? 'notice-danger' : ''}`}><Icon name={gap === 0 ? 'check' : 'alert'} />
           <span>{gap !== 0 ? <><strong>Écart : {gap > 0 ? '+' : '−'} {fmtAr(Math.abs(gap))}</strong> par rapport à l’attendu. </> : null}
@@ -108,7 +114,7 @@ export function BulkSettleModal({ couriers, orders, onClose, onDone }: { courier
   const groups = couriers.map((c) => {
     const os = orders.filter((o) => o.courierId === c.id), rows = os.map(settleRow), b = courierBalance(c.id);
     const collect = rows.reduce((t, r) => t + r.x.toCollect, 0), feeOwed = rows.reduce((t, r) => t + r.x.feeOwed, 0);
-    return { c, rows, expected: Math.max(0, b.carry + collect - feeOwed) };
+    return { c, rows, expected: Math.max(0, b.carry + collect - feeOwed), net: collect - feeOwed };
   }).filter((g) => g.rows.length);
   const skipped = orders.filter((o) => !o.courierId || !couriers.some((c) => c.id === o.courierId)).length;
   const total = groups.reduce((t, g) => t + g.expected, 0), n = groups.reduce((t, g) => t + g.rows.length, 0);
@@ -116,7 +122,7 @@ export function BulkSettleModal({ couriers, orders, onClose, onDone }: { courier
     setBusy(true);
     try {
       for (const g of groups) {
-        await settleCourier(g.c, g.rows.map((r) => r.o.id), g.expected, account, `${g.rows.length} commande(s) · frais retenus par le livreur · règlement groupé${already ? ' · argent déjà reçu' : ''}`, { alreadyReceived: already });
+        await settleCourier(g.c, g.rows.map((r) => r.o.id), already ? g.net : g.expected, account, `${g.rows.length} commande(s) · frais retenus par le livreur · règlement groupé${already ? ' · argent déjà reçu' : ''}`, { alreadyReceived: already });
         const feeUpd = g.rows.filter((r) => r.x.fee > 0).map((r) => ({ id: r.o.id, feeStatus: 'kept' as const }));
         if (feeUpd.length) await save('orders', feeUpd);
       }
