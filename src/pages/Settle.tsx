@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import { bizNow, save } from '../lib/db';
 import { fmtAr, parseNum, parseAr } from '../lib/catalog';
-import { courierSplit, orderLabel, type Courier, type Order } from '../lib/orders';
+import { courierSplit, isSuperUser, orderLabel, type Courier, type Order } from '../lib/orders';
 import { ACCOUNTS, ACCOUNT_IDS, courierBalance, dayOf, mondayOf, settleCourier, today, type AccountId } from '../lib/money';
 
 /** « Argent déjà reçu » : proposé seulement pour des commandes livrées avant cette semaine (lundi). */
-const oldOnly = (orders: Order[]) => orders.length > 0 && orders.every((o) => dayOf(o.returnedAt || o.dispatchedAt || o.createdAt) < mondayOf(today()));
+// Super admin : toujours proposé (rattrapage de toutes les commandes « À régler » d'un coup).
+const oldOnly = (orders: Order[]) => orders.length > 0 && (isSuperUser() || orders.every((o) => dayOf(o.returnedAt || o.dispatchedAt || o.createdAt) < mondayOf(today())));
 import { Button, Modal, SelectField, TextField, toast } from '../ui/kit';
 import { Icon } from '../ui/icons';
 
