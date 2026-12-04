@@ -386,7 +386,7 @@ function TreasuryDay() {
             : <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>;
         })}
         <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>
-        {paidC > 0.5 && <li className="trz-paidc" style={{ color: 'var(--ok, #1a7f37)', fontSize: '.85em' }}><i className="trz-dot" style={{ visibility: 'hidden' }} /><span>✓ Déjà payé par les livreurs</span><b className="num">{fmtAr(paidC)}</b></li>}
+        {info && paidC > 0.5 && <li className="trz-paidc" style={{ color: 'var(--ok, #1a7f37)', fontSize: '.85em' }}><i className="trz-dot" style={{ visibility: 'hidden' }} /><span>✓ Déjà payé par les livreurs</span><b className="num">{fmtAr(paidC)}</b></li>}
         {from !== to && Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
