@@ -11,6 +11,7 @@ import { anomalies, boostRoi, coverage, sameDayLastWeek, targets } from '../lib/
 import { messagesByPage } from '../lib/boosts';
 import { addDays, mondayOf } from '../lib/money';
 import { ACCOUNTS, courierBalance, today as todayYmd, type AccountId, type CashMove, type FinanceCategory, dayOf } from '../lib/money';
+import { dayCalc } from './Handovers';
 import { bucketFor, groupBy, kpis, pendingPurchases, previousPeriod, productLabel, salesLedger, series, stockValue, stockByPage, dormant } from '../lib/analytics';
 import { PeriodPicker, defaultPeriod, type Period } from '../ui/period';
 import { BarChart, CompareChart, type Pair } from '../ui/chart';
@@ -353,10 +354,20 @@ function TreasuryDay() {
       const left = r - counted;
       if (left > 0.5) { if (o.courierId && o.dispatchedAt && !o.courierSettledAt && !isPickupZone(o.zoneId)) due += left; else rest += left; }
     }
+    // Espèces / MVola / Orange / Airtel : l'argent reçu chaque jour de la période, mêmes chiffres que le tableau du versement
+    // (« Espèces (calcul) », « MVola (calcul) »…) ; une période de plusieurs jours fait la somme de ces jours.
+    for (const k of ['cash', 'mvola', 'orange', 'airtel'] as const) m.set(k, 0);
+    const first = (orders as Order[]).reduce((d, o) => (o.createdAt && dayOf(o.createdAt) < d ? dayOf(o.createdAt) : d), to);
+    for (let d = from > first ? from : first; d <= to && d <= today; d = addDays(d, 1)) {
+      const { calc } = dayCalc(d);
+      add('cash', calc.cash); add('mvola', calc.mvola); add('orange', calc.orange); add('airtel', calc.airtel);
+    }
     const rows = (['cash', 'mvola', 'orange', 'airtel', 'card', 'bank'] as AccountId[])
       .filter((a) => ['cash', 'mvola', 'orange', 'airtel'].includes(a) || m.get(a))
       .map((a) => ({ a, v: m.get(a) ?? 0 }));
-    return { rows, due, rest, ca };
+    // Un seul jour : l'argent reçu ce jour-là seulement ; plusieurs jours (semaine…) : + chez les livreurs et pas encore payé.
+    const total = rows.reduce((t, r) => t + r.v, 0) + (from === to ? 0 : due + rest);
+    return { rows, due, rest, ca: total };
   }, [from, to, orders, moves, sets]);
   return (
     <div className="card trz">
@@ -372,8 +383,8 @@ function TreasuryDay() {
             ? <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{({ cash: 'Espèces', orange: 'Orange', airtel: 'Airtel' } as Partial<Record<AccountId, string>>)[r.a] ?? ACCOUNTS[r.a]}</span><b className="num">{fmtAr(r.v)}</b><b className="num neg">{o ? `− ${fmtAr(o)}` : '—'}</b><b className={`num trz-rst ${r.v - o < 0 ? 'neg' : ''}`}>{fmtAr(r.v - o)}</b></li>
             : <li key={r.a}><i className={`trz-dot trz-${r.a}`} /><span>{ACCOUNTS[r.a]}</span><b className={`num ${r.v < 0 ? 'neg' : ''}`}>{fmtAr(r.v)}</b></li>;
         })}
-        <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>
-        {Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
+        {from !== to && <li className="trz-due" onClick={() => setInfo(!info)} style={{ cursor: 'pointer' }} title="Afficher l’explication"><i className="trz-dot trz-due-dot" /><span>À verser par les livreurs <em className="trz-i">ⓘ</em>{info && <small>commandes {from === to && to === today ? 'du jour' : 'de la période'} pas encore versées</small>}</span><b className="num">{fmtAr(due)}</b></li>}
+        {from !== to && Math.round(rest) !== 0 && <li><i className="trz-dot trz-rest" /><span>Pas encore payé par le client</span><b className="num">{fmtAr(rest)}</b></li>}
       </ul>
       <div className="trz-total"><span>TOTAL</span><b className="num">{fmtAr(ca)}</b></div>
       <button type="button" className="trz-exp" aria-expanded={showOut} onClick={() => setShowOut(!showOut)} title="Voir les sorties par compte"><span>− Dépenses <em className="trz-i">{showOut ? '▴' : '▾'}</em></span><b className="num">{exp ? `− ${fmtAr(exp)}` : fmtAr(0)}</b></button>
