@@ -29,8 +29,10 @@ export function closedBy(ymd: string): Payout | undefined {
   const p = all<Payout>('payouts').find((x) => x.id === payoutId(mondayOfYmd(ymd)) && x.status === 'paid');
   return p && ymd >= p.weekStart && ymd <= p.weekEnd ? p : undefined;
 }
+/** Début de la règle « toute la journée du lundi » ; les lundis d'avant gardent l'ancien calcul. */
+const MONDAY_RULE_FROM = '2026-12-07';
 /**
- * Dépense espèces du lundi (sauf frais de livraison) : toujours comptée dans la semaine précédente (toute la journée,
+ * Dépense espèces du lundi (sauf frais de livraison) : à partir du 07/12/2026, toujours comptée dans la semaine précédente (toute la journée,
  * même saisie après le versement au patron). MVola / Orange Money : pas concernés.
  * Renvoie le lundi de la semaine où la dépense compte pour le versement au patron.
  */
@@ -40,7 +42,11 @@ export function expenseWeek(m: { id?: string; type: string; account: string; at:
   const cat = m.categoryId ? get<{ name?: string }>('financeCategories', m.categoryId)?.name ?? '' : '';
   if (/livr/i.test(`${m.label ?? ''} ${cat}`)) return mon;
   const d = new Date(`${mon}T12:00:00`); d.setDate(d.getDate() - 7);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const prev = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (day >= MONDAY_RULE_FROM) return prev;
+  // Avant cette date (ancienne règle) : semaine en cours si la semaine précédente était déjà versée à la saisie.
+  const p = all<Payout>('payouts').find((x) => x.id === payoutId(prev) && x.status === 'paid');
+  return p && p.at <= (m.createdAt || m.at) ? mon : prev;
 }
 /** Jour où compte une dépense pour le versement au patron : le samedi précédent pour une dépense du lundi reportée. */
 export function expenseDay(m: Parameters<typeof expenseWeek>[0]): string {
