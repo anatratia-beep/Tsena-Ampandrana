@@ -30,19 +30,17 @@ export function closedBy(ymd: string): Payout | undefined {
   return p && ymd >= p.weekStart && ymd <= p.weekEnd ? p : undefined;
 }
 /**
- * Dépense espèces du lundi (sauf frais de livraison) : comptée dans la semaine précédente, clôturée le samedi et
- * versée au patron le mardi — sauf si cette semaine était déjà versée quand la dépense a été saisie.
+ * Dépense espèces du lundi (sauf frais de livraison) : toujours comptée dans la semaine précédente (toute la journée,
+ * même saisie après le versement au patron). MVola / Orange Money : pas concernés.
  * Renvoie le lundi de la semaine où la dépense compte pour le versement au patron.
  */
-export function expenseWeek(m: { type: string; account: string; at: string; createdAt?: string; label?: string; categoryId?: string }): string {
+export function expenseWeek(m: { id?: string; type: string; account: string; at: string; createdAt?: string; label?: string; categoryId?: string }): string {
   const day = localDay(m.at); const mon = mondayOfYmd(day);
   if (m.type !== 'expense' || m.account !== 'cash' || day !== mon) return mon;
   const cat = m.categoryId ? get<{ name?: string }>('financeCategories', m.categoryId)?.name ?? '' : '';
   if (/livr/i.test(`${m.label ?? ''} ${cat}`)) return mon;
   const d = new Date(`${mon}T12:00:00`); d.setDate(d.getDate() - 7);
-  const prev = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const p = all<Payout>('payouts').find((x) => x.id === payoutId(prev) && x.status === 'paid');
-  return p && p.at <= (m.createdAt || m.at) ? mon : prev;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 /** Jour où compte une dépense pour le versement au patron : le samedi précédent pour une dépense du lundi reportée. */
 export function expenseDay(m: Parameters<typeof expenseWeek>[0]): string {
@@ -54,7 +52,9 @@ export function expenseDay(m: Parameters<typeof expenseWeek>[0]): string {
 /** Dépense : refusée si la semaine où elle compte (voir expenseWeek) est clôturée. */
 export function assertExpenseOpen(m: Parameters<typeof expenseWeek>[0], what: string) {
   assertOpen(localDay(m.at), what);
-  const w = expenseWeek(m); if (w !== mondayOfYmd(localDay(m.at))) assertOpen(w, what);
+  // Semaine précédente déjà versée : bloquée seulement si la dépense faisait partie de ce versement.
+  const w = expenseWeek(m); if (w === mondayOfYmd(localDay(m.at))) return;
+  const p = closedBy(w); if (p && (!m.id || (p.expenseIds ?? []).includes(m.id))) assertOpen(w, what);
 }
 export function assertOpen(ymd: string, what: string) {
   const p = closedBy(ymd);
