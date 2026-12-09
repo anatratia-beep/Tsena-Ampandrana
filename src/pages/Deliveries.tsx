@@ -363,7 +363,7 @@ function BatchDispatch({ orders, onClose, onDone }: { orders: Order[]; onClose: 
 }
 
 function OutNow() {
-  const canDispatch = useCan()('orders.dispatch');
+  const canReassign = useCan()('orders.reassign');
   const company = useCompany();
   const orders = useTable<Order>('orders');
   const couriers = useTable<Courier>('couriers');
@@ -400,7 +400,7 @@ function OutNow() {
                     <p className="small muted">{get<Zone>('zones', o.zoneId || '')?.name}{o.place ? ` — ${o.place}` : ''} · à encaisser <strong>{fmtAr(courierSplit(o).toCollect)}</strong>{courierSplit(o).toCollect === 0 ? ' (déjà payé)' : ''} · {courierSplit(o).shopFee ? <>frais {fmtAr(courierSplit(o).shopFee)} pour la caisse (compris)</> : <>frais livreur {fmtAr(courierSplit(o).fee)}</>}{courierSplit(o).feeOwed ? ` (payés par Mobile Money : à lui reverser)` : ''}</p>
                   </a>
                   <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
-                    {canDispatch && <Button variant="quiet" onClick={() => setMove(o)}>Changer de livreur</Button>}
+                    {canReassign && <Button variant="quiet" onClick={() => setMove(o)}>Changer de livreur</Button>}
                     <Button variant={hasPendingChoice(o) ? 'primary' : 'ghost'} onClick={() => setRet(o)}>{hasPendingChoice(o) ? 'Préciser le choix' : 'Retour'}</Button>
                   </div>
                 </li>
