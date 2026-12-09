@@ -116,6 +116,11 @@ export async function seedAccounts() {
   // Mise à jour unique : seul le responsable remet les commandes au livreur ; le vendeur ne le peut plus.
   const sel = get<Role>('roles', 'role-seller');
   if (sel && !(sel.migrations ?? []).includes('dispatch-manager-only')) await save('roles', { id: sel.id, permissions: sel.permissions.filter((p) => p !== 'orders.dispatch'), migrations: [...(sel.migrations ?? []), 'dispatch-manager-only'] });
+  // Mise à jour unique (09/12/2026) : le vendeur remet de nouveau ses commandes au livreur ; changer le livreur d'une
+  // commande déjà en livraison reste au responsable (droit « orders.reassign »).
+  const sel2 = get<Role>('roles', 'role-seller');
+  if (sel2 && (sel2.migrations ?? []).includes('dispatch-manager-only') && !(sel2.migrations ?? []).includes('dispatch-seller-again'))
+    await save('roles', { id: sel2.id, permissions: [...new Set([...sel2.permissions, 'orders.dispatch'])].filter((p) => p !== 'orders.reassign'), migrations: [...(sel2.migrations ?? []), 'dispatch-seller-again'] });
 }
 
 // ---- Session ----
