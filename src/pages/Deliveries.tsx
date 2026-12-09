@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { audit, useCan } from '../lib/auth';
 import { get, remove, save, useTable } from '../lib/db';
 import { fmtAr, fmtNum, parseNum, parseAr } from '../lib/catalog';
-import { PAY_METHODS, dispatchOrder, orderText, choiceQty, hasPendingChoice, courierAccount, courierSplit, fmtPhone, isPickupZone, orderLabel, remaining, totalQty, type Courier, type Order, type Zone } from '../lib/orders';
+import { PAY_METHODS, canReassign as canMoveOrder, reassignCourier, dispatchOrder, orderText, choiceQty, hasPendingChoice, courierAccount, courierSplit, fmtPhone, isPickupZone, orderLabel, remaining, totalQty, type Courier, type Order, type Zone } from '../lib/orders';
 import { Help, Badge, FilterSelect, MultiPick, Button, Confirm, Empty, IconButton, Modal, PageHead, SelectField, TextField, Toggle, fmtDate, fmtDateTime, navigate, toast, useRoute } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { PeriodPicker, defaultPeriod, inPeriod, type Period } from '../ui/period';
@@ -254,12 +254,6 @@ function FundForm({ courier, date, onClose }: { courier: Courier; date: string; 
   );
 }
 
-/** Livreur d'une commande à remettre : celui choisi, sinon le livreur habituel de sa zone (fiche livreur → zones). */
-function courierOf(o: Order, couriers: Courier[]): string {
-  if (o.courierId && couriers.some((c) => c.id === o.courierId)) return o.courierId;
-  return (o.zoneId && couriers.find((c) => c.zoneIds?.includes(o.zoneId!))?.id) || '';
-}
-
 function ToDeliver() {
   const company = useCompany();
   const orders = useTable<Order>('orders');
@@ -283,10 +277,8 @@ function ToDeliver() {
     if (courierId) setSel((cur) => [...new Set([...cur, ...list.map((o) => o.id)])]);
   };
   const chosen = ready.filter((o) => sel.includes(o.id));
-  // Livreur affiché : celui choisi, sinon le livreur habituel de la zone (à changer seulement si ce n'est pas lui).
-  const cid = (o: Order) => courierOf(o, couriers);
-  const missing = chosen.filter((o) => !cid(o));
-  const byCourier = couriers.map((c) => ({ c, list: chosen.filter((o) => cid(o) === c.id) })).filter((x) => x.list.length);
+  const missing = chosen.filter((o) => !o.courierId || !couriers.some((c) => c.id === o.courierId));
+  const byCourier = couriers.map((c) => ({ c, list: chosen.filter((o) => o.courierId === c.id) })).filter((x) => x.list.length);
   const courierOpts = [{ value: '', label: '— Livreur —' }, ...couriers.map((c) => ({ value: c.id, label: c.name }))];
   return (
     <>
@@ -296,7 +288,6 @@ function ToDeliver() {
           <p className="small" style={{ margin: 0 }}>{ready.length} commande(s) en attente de livraison{preparing ? ` · ${preparing} enregistrée(s), pas encore préparée(s)` : ''}. Choisissez le livreur de chaque commande (ou de toute une zone) directement ici, puis validez tout d’un coup.</p>
           <div className="row" style={{ gap: 6 }}>
             {ready.length > 0 && <PrintButton label={sel.length ? `Étiquettes (${sel.length})` : 'Toutes les étiquettes'} docs={[{ key: 'etq', label: `Étiquettes colis 58 mm (${(sel.length ? chosen : ready).length})`, build: () => joinDocs('Étiquettes colis', (sel.length ? chosen : ready).map((o) => parcelLabelDoc(o, company))) }]} />}
-            {ready.length > 0 && <Button variant="ghost" icon="check" onClick={() => setSel(chosen.length === ready.length ? [] : ready.map((o) => o.id))}>{chosen.length === ready.length ? 'Tout décocher' : `Tout sélectionner (${ready.length})`}</Button>}
             <Button icon="truck" disabled={!chosen.length} onClick={() => setConfirm(true)}>{chosen.length ? `Valider : remettre ${chosen.length} commande(s)` : 'Remettre au livreur'}</Button>
           </div>
         </div>
@@ -322,7 +313,7 @@ function ToDeliver() {
                   <span className="list-item-title">{orderLabel(o)}</span>
                   <p className="small muted">{o.number} · {fmtPhone(o.phone)} · {o.place || 'lieu non précisé'} · {fmtNum(totalQty(o))} article(s){o.lines.some((l) => l.isChoice) ? ' + choix' : ''}</p>
                 </a>
-                <select className="cell-input courier-pick" aria-label={`Livreur ${o.number}`} value={cid(o)} onChange={(e) => void plan([o], e.target.value)}>
+                <select className="cell-input courier-pick" aria-label={`Livreur ${o.number}`} value={o.courierId && couriers.some((c) => c.id === o.courierId) ? o.courierId : ''} onChange={(e) => void plan([o], e.target.value)}>
                   {courierOpts.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
                 </select>
                 <div className="list-item-side"><strong className="num">{fmtAr(courierSplit(o).toCollect)}</strong><span className="small muted">à encaisser{courierSplit(o).fee ? ` + frais ${fmtAr(courierSplit(o).feeKept)}` : ''}</span></div>
@@ -339,13 +330,13 @@ function ToDeliver() {
 /** Validation groupée : chaque commande cochée part avec son livreur. Les commandes sans livreur en reçoivent un ici. */
 function BatchDispatch({ orders, onClose, onDone }: { orders: Order[]; onClose: () => void; onDone: () => void }) {
   const couriers = useTable<Courier>('couriers').filter((c) => c.active !== false && !c.removed).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  const has = (o: Order) => !!courierOf(o, couriers);
+  const has = (o: Order) => !!o.courierId && couriers.some((c) => c.id === o.courierId);
   const missing = orders.filter((o) => !has(o));
   const zoneIds = new Set(missing.map((o) => o.zoneId));
   const [forMissing, setForMissing] = useState(couriers.find((c) => c.zoneIds?.some((z) => zoneIds.has(z)))?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [day, setDay] = useState(todayYmdLocal());
-  const cidOf = (o: Order) => courierOf(o, couriers) || forMissing;
+  const cidOf = (o: Order) => (has(o) ? o.courierId! : forMissing);
   const groups = couriers.map((c) => ({ c, list: orders.filter((o) => cidOf(o) === c.id) })).filter((x) => x.list.length);
   return (
     <Modal title={`Remettre ${orders.length} commande(s) aux livreurs`} onClose={onClose}
@@ -373,6 +364,9 @@ function BatchDispatch({ orders, onClose, onDone }: { orders: Order[]; onClose: 
 
 function OutNow() {
   const canReassign = useCan()('orders.reassign');
+  const [sel, setSel] = useState<string[]>([]);
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
   const company = useCompany();
   const orders = useTable<Order>('orders');
   const couriers = useTable<Courier>('couriers');
@@ -384,9 +378,30 @@ function OutNow() {
   const out = orders.filter((o) => o.status === 'out' && (!scope.strict || scope.mine(o)) && passes(o, f, o.dispatchedAt));
   const byCourier = new Map<string, Order[]>();
   for (const o of out) { const k = o.courierId || ''; if (!byCourier.has(k)) byCourier.set(k, []); byCourier.get(k)!.push(o); }
+  // Responsable : le livreur indiqué par le vendeur est affiché sur chaque commande ; on le change seulement s'il est faux,
+  // une par une (liste) ou plusieurs d'un coup (cocher puis « Passer »).
+  const active = couriers.filter((c) => c.active !== false && !c.removed).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const movable = out.filter(canMoveOrder);
+  const chosen = movable.filter((o) => sel.includes(o.id));
+  const move1 = async (o: Order, cid: string) => { try { await reassignCourier(o, cid); toast(`${o.number} : livreur changé`); } catch (e: any) { toast(e.message, 'error'); } };
+  const passAll = async () => {
+    setBusy(true); let n = 0;
+    try { for (const o of chosen) { if (o.courierId !== target) { await reassignCourier(o, target); n++; } } toast(`${n} commande(s) passée(s) à ${active.find((c) => c.id === target)?.name ?? ''}`); setSel([]); setTarget(''); }
+    catch (e: any) { toast(e.message, 'error'); }
+    setBusy(false);
+  };
   return (
     <>
       <DelivFilters f={f} dateLabel="la date de départ chez le livreur" />
+      {canReassign && movable.length > 0 && <div className="card row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button variant="ghost" icon="check" onClick={() => setSel(chosen.length === movable.length ? [] : movable.map((o) => o.id))}>{chosen.length === movable.length ? 'Tout décocher' : `Tout sélectionner (${movable.length})`}</Button>
+        <select className="cell-input courier-pick" aria-label="Nouveau livreur" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">— Nouveau livreur —</option>
+          {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <Button icon="truck" busy={busy} disabled={!chosen.length || !target} onClick={passAll}>{chosen.length ? `Passer ${chosen.length} commande(s)` : 'Passer'}</Button>
+        <span className="small muted">Le livreur choisi par le vendeur est affiché sur chaque commande : changez-le seulement s’il est faux.</span>
+      </div>}
       {out.length === 0 ? <div className="card"><Empty icon="truck" title="Aucune livraison en cours" /></div> : [...byCourier.entries()].map(([cid, list]) => {
         const c = couriers.find((x) => x.id === cid);
         return (
@@ -404,12 +419,15 @@ function OutNow() {
             <ul className="list">
               {list.map((o) => (
                 <li key={o.id} className="list-item">
+                  {canReassign && canMoveOrder(o) && <input type="checkbox" className="perm-check" checked={sel.includes(o.id)} onChange={() => setSel(sel.includes(o.id) ? sel.filter((x) => x !== o.id) : [...sel, o.id])} aria-label={`Choisir ${o.number}`} />}
                   <a className="list-item-main" href={`#/commandes/${o.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
                     <span className="list-item-title">{orderLabel(o)} <span className="muted small">{o.number}</span>{hasPendingChoice(o) && <> <Badge tone="danger">Choix à préciser ({choiceQty(o)})</Badge></>}</span>
                     <p className="small muted">{get<Zone>('zones', o.zoneId || '')?.name}{o.place ? ` — ${o.place}` : ''} · à encaisser <strong>{fmtAr(courierSplit(o).toCollect)}</strong>{courierSplit(o).toCollect === 0 ? ' (déjà payé)' : ''} · {courierSplit(o).shopFee ? <>frais {fmtAr(courierSplit(o).shopFee)} pour la caisse (compris)</> : <>frais livreur {fmtAr(courierSplit(o).fee)}</>}{courierSplit(o).feeOwed ? ` (payés par Mobile Money : à lui reverser)` : ''}</p>
                   </a>
                   <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
-                    {canReassign && <Button variant="quiet" onClick={() => setMove(o)}>Changer de livreur</Button>}
+                    {canReassign && canMoveOrder(o) && <select className="cell-input courier-pick" aria-label={`Livreur ${o.number}`} value={o.courierId || ''} onChange={(e) => e.target.value && void move1(o, e.target.value)}>
+                      {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>}
                     <Button variant={hasPendingChoice(o) ? 'primary' : 'ghost'} onClick={() => setRet(o)}>{hasPendingChoice(o) ? 'Préciser le choix' : 'Retour'}</Button>
                   </div>
                 </li>
