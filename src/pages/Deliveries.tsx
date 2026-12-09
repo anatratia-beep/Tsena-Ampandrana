@@ -2,7 +2,7 @@
 import { allPages } from '../lib/boosts';
 import { variantPage } from '../lib/scope';
 import { Fragment, useMemo, useState } from 'react';
-import { audit, useCan } from '../lib/auth';
+import { audit, currentUser, useCan } from '../lib/auth';
 import { get, remove, save, useTable } from '../lib/db';
 import { fmtAr, fmtNum, parseNum, parseAr } from '../lib/catalog';
 import { PAY_METHODS, canReassign as canMoveOrder, reassignCourier, dispatchOrder, orderText, choiceQty, hasPendingChoice, courierAccount, courierSplit, fmtPhone, isPickupZone, orderLabel, remaining, totalQty, type Courier, type Order, type Zone } from '../lib/orders';
@@ -384,6 +384,13 @@ function OutNow() {
   const movable = out.filter(canMoveOrder);
   const chosen = movable.filter((o) => sel.includes(o.id));
   const move1 = async (o: Order, cid: string) => { try { await reassignCourier(o, cid); toast(`${o.number} : livreur changé`); } catch (e: any) { toast(e.message, 'error'); } };
+  const toCheck = movable.filter((o) => !o.courierCheckedAt);
+  const checkAll = async () => {
+    setBusy(true);
+    const by = currentUser()?.fullName, at = new Date().toISOString();
+    await save('orders', chosen.map((o) => ({ id: o.id, courierCheckedAt: at, courierCheckedBy: by })));
+    toast(`${chosen.length} commande(s) validée(s)`); setSel([]); setBusy(false);
+  };
   const passAll = async () => {
     setBusy(true); let n = 0;
     try { for (const o of chosen) { if (o.courierId !== target) { await reassignCourier(o, target); n++; } } toast(`${n} commande(s) passée(s) à ${active.find((c) => c.id === target)?.name ?? ''}`); setSel([]); setTarget(''); }
@@ -394,13 +401,15 @@ function OutNow() {
     <>
       <DelivFilters f={f} dateLabel="la date de départ chez le livreur" />
       {canReassign && movable.length > 0 && <div className="card row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="ghost" icon="check" onClick={() => setSel(chosen.length === movable.length ? [] : movable.map((o) => o.id))}>{chosen.length === movable.length ? 'Tout décocher' : `Tout sélectionner (${movable.length})`}</Button>
+        <Button variant="ghost" icon="check" onClick={() => setSel(chosen.length && chosen.length === toCheck.length ? [] : toCheck.map((o) => o.id))}>{chosen.length && chosen.length === toCheck.length ? 'Tout décocher' : `Tout sélectionner (${toCheck.length} à valider)`}</Button>
+        <Button icon="check" busy={busy} disabled={!chosen.length} onClick={checkAll}>{chosen.length ? `Valider ${chosen.length} commande(s)` : 'Valider'}</Button>
+        <span className="muted small">ou passer à :</span>
         <select className="cell-input courier-pick" aria-label="Nouveau livreur" value={target} onChange={(e) => setTarget(e.target.value)}>
           <option value="">— Nouveau livreur —</option>
           {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <Button icon="truck" busy={busy} disabled={!chosen.length || !target} onClick={passAll}>{chosen.length ? `Passer ${chosen.length} commande(s)` : 'Passer'}</Button>
-        <span className="small muted">Le livreur choisi par le vendeur est affiché sur chaque commande : changez-le seulement s’il est faux.</span>
+        <Button variant="ghost" icon="truck" busy={busy} disabled={!chosen.length || !target} onClick={passAll}>{chosen.length ? `Passer ${chosen.length} commande(s)` : 'Passer'}</Button>
+        <span className="small muted" style={{ flexBasis: '100%' }}>Vérifiez que c’est bien ce livreur qui a emporté chaque colis : changez-le seulement s’il est faux, puis validez.{toCheck.length ? <strong> {toCheck.length} à valider.</strong> : ' Tout est validé.'}</span>
       </div>}
       {out.length === 0 ? <div className="card"><Empty icon="truck" title="Aucune livraison en cours" /></div> : [...byCourier.entries()].map(([cid, list]) => {
         const c = couriers.find((x) => x.id === cid);
@@ -421,7 +430,7 @@ function OutNow() {
                 <li key={o.id} className="list-item">
                   {canReassign && canMoveOrder(o) && <input type="checkbox" className="perm-check" checked={sel.includes(o.id)} onChange={() => setSel(sel.includes(o.id) ? sel.filter((x) => x !== o.id) : [...sel, o.id])} aria-label={`Choisir ${o.number}`} />}
                   <a className="list-item-main" href={`#/commandes/${o.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
-                    <span className="list-item-title">{orderLabel(o)} <span className="muted small">{o.number}</span>{hasPendingChoice(o) && <> <Badge tone="danger">Choix à préciser ({choiceQty(o)})</Badge></>}</span>
+                    <span className="list-item-title">{orderLabel(o)} <span className="muted small">{o.number}</span> {canReassign && (o.courierCheckedAt ? <Badge tone="ok">Validé{o.courierCheckedBy ? ` · ${o.courierCheckedBy}` : ''}</Badge> : <Badge tone="warn">À valider</Badge>)}{hasPendingChoice(o) && <> <Badge tone="danger">Choix à préciser ({choiceQty(o)})</Badge></>}</span>
                     <p className="small muted">{get<Zone>('zones', o.zoneId || '')?.name}{o.place ? ` — ${o.place}` : ''} · à encaisser <strong>{fmtAr(courierSplit(o).toCollect)}</strong>{courierSplit(o).toCollect === 0 ? ' (déjà payé)' : ''} · {courierSplit(o).shopFee ? <>frais {fmtAr(courierSplit(o).shopFee)} pour la caisse (compris)</> : <>frais livreur {fmtAr(courierSplit(o).fee)}</>}{courierSplit(o).feeOwed ? ` (payés par Mobile Money : à lui reverser)` : ''}</p>
                   </a>
                   <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
