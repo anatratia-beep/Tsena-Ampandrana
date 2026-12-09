@@ -254,6 +254,12 @@ function FundForm({ courier, date, onClose }: { courier: Courier; date: string; 
   );
 }
 
+/** Livreur d'une commande à remettre : celui choisi, sinon le livreur habituel de sa zone (fiche livreur → zones). */
+function courierOf(o: Order, couriers: Courier[]): string {
+  if (o.courierId && couriers.some((c) => c.id === o.courierId)) return o.courierId;
+  return (o.zoneId && couriers.find((c) => c.zoneIds?.includes(o.zoneId!))?.id) || '';
+}
+
 function ToDeliver() {
   const company = useCompany();
   const orders = useTable<Order>('orders');
@@ -277,8 +283,10 @@ function ToDeliver() {
     if (courierId) setSel((cur) => [...new Set([...cur, ...list.map((o) => o.id)])]);
   };
   const chosen = ready.filter((o) => sel.includes(o.id));
-  const missing = chosen.filter((o) => !o.courierId || !couriers.some((c) => c.id === o.courierId));
-  const byCourier = couriers.map((c) => ({ c, list: chosen.filter((o) => o.courierId === c.id) })).filter((x) => x.list.length);
+  // Livreur affiché : celui choisi, sinon le livreur habituel de la zone (à changer seulement si ce n'est pas lui).
+  const cid = (o: Order) => courierOf(o, couriers);
+  const missing = chosen.filter((o) => !cid(o));
+  const byCourier = couriers.map((c) => ({ c, list: chosen.filter((o) => cid(o) === c.id) })).filter((x) => x.list.length);
   const courierOpts = [{ value: '', label: '— Livreur —' }, ...couriers.map((c) => ({ value: c.id, label: c.name }))];
   return (
     <>
@@ -288,6 +296,7 @@ function ToDeliver() {
           <p className="small" style={{ margin: 0 }}>{ready.length} commande(s) en attente de livraison{preparing ? ` · ${preparing} enregistrée(s), pas encore préparée(s)` : ''}. Choisissez le livreur de chaque commande (ou de toute une zone) directement ici, puis validez tout d’un coup.</p>
           <div className="row" style={{ gap: 6 }}>
             {ready.length > 0 && <PrintButton label={sel.length ? `Étiquettes (${sel.length})` : 'Toutes les étiquettes'} docs={[{ key: 'etq', label: `Étiquettes colis 58 mm (${(sel.length ? chosen : ready).length})`, build: () => joinDocs('Étiquettes colis', (sel.length ? chosen : ready).map((o) => parcelLabelDoc(o, company))) }]} />}
+            {ready.length > 0 && <Button variant="ghost" icon="check" onClick={() => setSel(chosen.length === ready.length ? [] : ready.map((o) => o.id))}>{chosen.length === ready.length ? 'Tout décocher' : `Tout sélectionner (${ready.length})`}</Button>}
             <Button icon="truck" disabled={!chosen.length} onClick={() => setConfirm(true)}>{chosen.length ? `Valider : remettre ${chosen.length} commande(s)` : 'Remettre au livreur'}</Button>
           </div>
         </div>
@@ -313,7 +322,7 @@ function ToDeliver() {
                   <span className="list-item-title">{orderLabel(o)}</span>
                   <p className="small muted">{o.number} · {fmtPhone(o.phone)} · {o.place || 'lieu non précisé'} · {fmtNum(totalQty(o))} article(s){o.lines.some((l) => l.isChoice) ? ' + choix' : ''}</p>
                 </a>
-                <select className="cell-input courier-pick" aria-label={`Livreur ${o.number}`} value={o.courierId && couriers.some((c) => c.id === o.courierId) ? o.courierId : ''} onChange={(e) => void plan([o], e.target.value)}>
+                <select className="cell-input courier-pick" aria-label={`Livreur ${o.number}`} value={cid(o)} onChange={(e) => void plan([o], e.target.value)}>
                   {courierOpts.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
                 </select>
                 <div className="list-item-side"><strong className="num">{fmtAr(courierSplit(o).toCollect)}</strong><span className="small muted">à encaisser{courierSplit(o).fee ? ` + frais ${fmtAr(courierSplit(o).feeKept)}` : ''}</span></div>
@@ -330,13 +339,13 @@ function ToDeliver() {
 /** Validation groupée : chaque commande cochée part avec son livreur. Les commandes sans livreur en reçoivent un ici. */
 function BatchDispatch({ orders, onClose, onDone }: { orders: Order[]; onClose: () => void; onDone: () => void }) {
   const couriers = useTable<Courier>('couriers').filter((c) => c.active !== false && !c.removed).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  const has = (o: Order) => !!o.courierId && couriers.some((c) => c.id === o.courierId);
+  const has = (o: Order) => !!courierOf(o, couriers);
   const missing = orders.filter((o) => !has(o));
   const zoneIds = new Set(missing.map((o) => o.zoneId));
   const [forMissing, setForMissing] = useState(couriers.find((c) => c.zoneIds?.some((z) => zoneIds.has(z)))?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [day, setDay] = useState(todayYmdLocal());
-  const cidOf = (o: Order) => (has(o) ? o.courierId! : forMissing);
+  const cidOf = (o: Order) => courierOf(o, couriers) || forMissing;
   const groups = couriers.map((c) => ({ c, list: orders.filter((o) => cidOf(o) === c.id) })).filter((x) => x.list.length);
   return (
     <Modal title={`Remettre ${orders.length} commande(s) aux livreurs`} onClose={onClose}
