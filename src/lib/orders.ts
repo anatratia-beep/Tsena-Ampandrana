@@ -87,6 +87,8 @@ export interface Order extends BaseRecord {
   outsideHours?: boolean;
   courierId?: string;
   dispatchedAt?: string;
+  /** Responsable : livreur vérifié (c'est bien lui qui a emporté le colis). */
+  courierCheckedAt?: string; courierCheckedBy?: string;
   returnedAt?: string;
   cashGiven?: number;             // espèces données par le client (vente sur place), pour la monnaie sur le ticket
   courierSettledAt?: string;      // versement du livreur validé (étape 6) : plus de changement de livreur
