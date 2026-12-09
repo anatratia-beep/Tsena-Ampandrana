@@ -23,7 +23,7 @@ import { allPages, boostDues, boostOwners, deadlineText, pageName } from './boos
 export type Level = 'urgent' | 'important' | 'info';
 export const SNOOZE_H: Record<Level, number> = { urgent: 1, important: 2, info: 5 };
 export const LEVEL_LABEL: Record<Level, string> = { urgent: 'Urgent', important: 'Important', info: 'Information' };
-export interface Notif { id: string; level: Level; title: string; text?: string; href?: string; due?: ReturnType<typeof dueRecurring>[number] }
+export interface Notif { id: string; level: Level; sticky?: boolean; title: string; text?: string; href?: string; due?: ReturnType<typeof dueRecurring>[number] }
 
 type Snoozes = Record<string, string>;
 export function snooze(id: string, hours: number | 'today') {
@@ -143,7 +143,7 @@ export function useNotifications() {
     if (can('records.correct')) {
       // Actions importantes (annulation, correction, suppression, restauration…) à vérifier par le super-admin / gérant.
       const todo = auditRows.filter((r) => r.review === 'todo').sort((a, b) => b.at.localeCompare(a.at));
-      if (todo.length) out.push({ id: `audit:${todo[0].id}`, level: 'urgent', title: `${todo.length} action(s) importante(s) à vérifier`, text: todo.slice(0, 3).map((r) => `${r.action} (${r.userName}, ${new Date(r.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})`).join(' · '), href: '#/journal' });
+      if (todo.length) out.push({ id: `audit:${todo[0].id}`, level: 'urgent', sticky: true, title: `${todo.length} modification(s) à vérifier`, text: todo.slice(0, 3).map((r) => `${r.action} (${r.userName}, ${new Date(r.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})`).join(' · '), href: '#/journal' });
     }
     if (can('users.manage')) {
       const open = conflicts.filter((c) => !c.resolved).length;
@@ -167,7 +167,8 @@ export function useNotifications() {
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
   }, [orders, moves, recs, products, sm, conflicts, payouts, prospects, couriers, settles, auditRows, readings, boostsT, dayReps, reportSent, lastFile, lastCloud, minute, users, upd]);
   const now = new Date().toISOString();
-  return list.filter((n) => !hidden[notifSig(n)]).map((n) => ({ ...n, until: snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
+  // « sticky » : ne se ferme pas ; disparaît seulement quand tout est vérifié dans le journal.
+  return list.filter((n) => n.sticky || !hidden[notifSig(n)]).map((n) => ({ ...n, until: !n.sticky && snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
 }
 
 /** Historique des notifications (sur cet appareil) : chaque notification est notée la 1re fois qu'elle apparaît. */

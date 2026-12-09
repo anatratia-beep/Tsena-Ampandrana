@@ -53,7 +53,8 @@ export function AuditPage() {
       <PageHead title="Journal d'activité" subtitle={`${list.length} action${list.length > 1 ? 's' : ''}${todoOnly ? ' à vérifier' : ' sur la période'}`} />
       {canReview && (todo.length > 0 || suspects.length > 0 || todoOnly) && (
         <div className={`notice ${todo.length ? 'notice-danger' : ''}`}>
-          <span style={{ flex: 1 }}><strong>{todo.length} action(s) importante(s) à vérifier</strong>{suspects.length ? ` · ${suspects.length} marquée(s) suspecte(s)` : ''}. Annulations, corrections, suppressions, restaurations, mots de passe et droits : regardez qui l’a fait et pourquoi.</span>
+          <span style={{ flex: 1 }}><strong>{todo.length} modification(s) à vérifier</strong>{suspects.length ? ` · ${suspects.length} marquée(s) suspecte(s)` : ''}. Modifications, changements de livreur, annulations, corrections, suppressions, mots de passe et droits : regardez qui l’a fait et pourquoi. La notification reste affichée tant qu’il en reste.</span>
+          {todo.length > 0 && <Button icon="check" onClick={async () => { if (!confirm(`Marquer les ${todo.length} modification(s) comme vues et vérifiées ?`)) return; for (const r of todo) await reviewAudit(r.id, 'ok'); toast(`${todo.length} modification(s) vérifiée(s)`); }}>Tout marquer vérifié ({todo.length})</Button>}
           <Button variant={todoOnly ? 'primary' : 'ghost'} onClick={() => setTodoOnly(!todoOnly)}>{todoOnly ? 'Tout le journal' : 'Voir à vérifier'}</Button>
         </div>
       )}

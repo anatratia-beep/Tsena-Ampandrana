@@ -255,7 +255,7 @@ export async function audit(action: string, details: string, entity?: string, en
   const u = currentUser();
   const lv = level ?? levelOf(action);
   await save('audit', {
-    at: new Date().toISOString(), action, details, entity, entityId, level: lv, review: lv === 'high' ? 'todo' : undefined,
+    at: new Date().toISOString(), action, details, entity, entityId, level: lv, review: lv === 'high' || /modifi|changement|ajust|corrig/i.test(action) ? 'todo' : undefined,
     userId: u?.id ?? null, userName: u?.fullName ?? '—', role: roleOf(u)?.name, device: getMeta('deviceName', ''),
   });
 }

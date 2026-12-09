@@ -51,7 +51,7 @@ function Item({ n, onPay, full }: { n: Notif & { until?: string }; onPay: (n: No
       <div className="notif-actions">
         {n.due && n.due.r.kind === 'expense' && <Button onClick={() => onPay(n)}>Payer</Button>}
         {n.href && <a className="btn btn-ghost" href={n.href}>Ouvrir</a>}
-        {n.until ? <Button variant="quiet" onClick={() => unsnooze(n.id)}>Réafficher</Button> : full ? <>
+        {n.sticky ? <span className="small muted">Reste affichée jusqu’à vérification</span> : n.until ? <Button variant="quiet" onClick={() => unsnooze(n.id)}>Réafficher</Button> : full ? <>
           <Button variant="ghost" icon="clock" aria-expanded={menu} onClick={() => setMenu(!menu)}>Plus tard</Button>
           <Button variant="danger" icon="trash" onClick={() => hideNotif(n)} title="Masquée tant que le problème reste le même ; réapparaît si un nouveau problème arrive">Ne plus afficher</Button>
         </> : <IconButton icon="x" label={`Fermer (revient dans ${SNOOZE_H[n.level]} h)`} onClick={() => snooze(n.id, SNOOZE_H[n.level])} />}
