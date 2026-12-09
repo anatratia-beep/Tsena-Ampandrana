@@ -365,7 +365,6 @@ function BatchDispatch({ orders, onClose, onDone }: { orders: Order[]; onClose: 
 function OutNow() {
   const canReassign = useCan()('orders.reassign');
   const [sel, setSel] = useState<string[]>([]);
-  const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const company = useCompany();
   const orders = useTable<Order>('orders');
@@ -391,24 +390,12 @@ function OutNow() {
     await save('orders', chosen.map((o) => ({ id: o.id, courierCheckedAt: at, courierCheckedBy: by })));
     toast(`${chosen.length} commande(s) validée(s)`); setSel([]); setBusy(false);
   };
-  const passAll = async () => {
-    setBusy(true); let n = 0;
-    try { for (const o of chosen) { if (o.courierId !== target) { await reassignCourier(o, target); n++; } } toast(`${n} commande(s) passée(s) à ${active.find((c) => c.id === target)?.name ?? ''}`); setSel([]); setTarget(''); }
-    catch (e: any) { toast(e.message, 'error'); }
-    setBusy(false);
-  };
   return (
     <>
       <DelivFilters f={f} dateLabel="la date de départ chez le livreur" />
       {canReassign && movable.length > 0 && <div className="card row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button variant="ghost" icon="check" onClick={() => setSel(chosen.length && chosen.length === toCheck.length ? [] : toCheck.map((o) => o.id))}>{chosen.length && chosen.length === toCheck.length ? 'Tout décocher' : `Tout sélectionner (${toCheck.length} à valider)`}</Button>
         <Button icon="check" busy={busy} disabled={!chosen.length} onClick={checkAll}>{chosen.length ? `Valider ${chosen.length} commande(s)` : 'Valider'}</Button>
-        <span className="muted small">ou passer à :</span>
-        <select className="cell-input courier-pick" aria-label="Nouveau livreur" value={target} onChange={(e) => setTarget(e.target.value)}>
-          <option value="">— Nouveau livreur —</option>
-          {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <Button variant="ghost" icon="truck" busy={busy} disabled={!chosen.length || !target} onClick={passAll}>{chosen.length ? `Passer ${chosen.length} commande(s)` : 'Passer'}</Button>
         <span className="small muted" style={{ flexBasis: '100%' }}>Vérifiez que c’est bien ce livreur qui a emporté chaque colis : changez-le seulement s’il est faux, puis validez.{toCheck.length ? <strong> {toCheck.length} à valider.</strong> : ' Tout est validé.'}</span>
       </div>}
       {out.length === 0 ? <div className="card"><Empty icon="truck" title="Aucune livraison en cours" /></div> : [...byCourier.entries()].map(([cid, list]) => {
