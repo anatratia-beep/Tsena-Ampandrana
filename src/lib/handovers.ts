@@ -268,23 +268,32 @@ export function pagesOfDay(date: string): PageDay[] {
     // Frais livreur payés en MVola / Orange / Airtel : une commande de plusieurs pages ne compte ses frais qu'une fois,
     // sur une seule page (celle qui a la plus grande part de la commande).
     const feePage = [...share].sort((x, y) => y[1] - x[1])[0]?.[0];
+    // Les frais de livraison ne sont jamais partagés entre plusieurs paiements : le montant entier (3 000, 4 000…) va
+    // sur un seul paiement : les espèces du livreur si elles suffisent, sinon le paiement qui en porte la plus grande part.
+    const cands: [string, number][] = (o.payments || []).filter((p) => !(p.method === 'cash' && p.receivedBy === 'courier')).map((p) => [p.id, p.receivedBy === 'courier' ? feeOfCourierPay(o, p.amount) : feeInShopPay(o, p.amount)]);
+    const gotC = (o.payments || []).filter((p) => p.method === 'cash' && p.receivedBy === 'courier').reduce((t, p) => t + p.amount, 0);
+    if (gotC > 0) cands.push(['courierCash', feeOfCourierPay(o, gotC)]);
+    const feeTot = Math.round(cands.reduce((t, [, v]) => t + v, 0));
+    // Le livreur garde d'abord ses frais sur les espèces qu'il a encaissées, si elles suffisent.
+    const feeKey = !(feeTot > 0) ? '' : gotC >= feeTot ? 'courierCash' : [...cands].sort((x, y) => y[1] - x[1])[0][0];
+    const wholeFee = (key: string) => (key === feeKey ? feeTot : 0);
     const add = (f: (r: PageDay, k: number) => void) => { for (const [p, k] of share) { const r = row(p); f(r, k); rows.get(p)!.names.add(u.fullName); } };
     for (const p of o.payments || []) {
       if (p.method === 'cash' && p.receivedBy === 'courier') continue;
       if ((p.method === 'mvola' || p.method === 'orange' || p.method === 'airtel') && o.status !== 'cancelled' && saleDay(o) === date && dayOf(p.at) > date) {
-        const fl = p.receivedBy === 'courier' ? feeOfCourierPay(o, p.amount) : feeInShopPay(o, p.amount), ml = p.method;
+        const fl = wholeFee(p.id), ml = p.method;
         add((r, k) => { r.mobLate.push({ orderId: o.id, number: o.number || '', page: r.user.fullName, day: dayOf(p.at), method: ml, amount: (p.amount - fl) * k }); });
       }
       if (dayOf(p.at) !== date) continue;
       // Mobile Money noté « encaissé par le livreur » : l'argent arrive sur le téléphone de la boutique, mais le livreur y a
       // pris ses frais ; on retire sa part des frais de ce paiement (et non des espèces) pour ne pas gonfler MVola / Orange.
-      const fs = p.receivedBy === 'courier' ? feeOfCourierPay(o, p.amount) : feeInShopPay(o, p.amount), m = p.method;
+      const fs = wholeFee(p.id), m = p.method;
       add((r, k) => { r.pay[m] += p.amount * k; if (m === 'cash') { r.shopCash += p.amount * k; if (old) r.cashOld += (p.amount - fs) * k; oldCash(r, p.amount * k); r.fees += fs * k; oldFee(r, fs * k); oldItem(r, (p.amount - fs) * k, 'boutique'); }
         else if (m === 'mvola' || m === 'orange' || m === 'airtel') { if (r.pageId === feePage) { r.feeBy[m] += fs; r.feeMobile += fs; } if (old) r.mobOld.push({ orderId: o.id, number: o.number || '', page: r.user.fullName, day: saleDay(o), method: m, amount: (p.amount - fs) * k }); } });
     }
     if (o.courierSettledAt && dayOf(o.courierSettledAt) === date) {
       const got = (o.payments || []).filter((p) => p.method === 'cash' && p.receivedBy === 'courier').reduce((t, p) => t + p.amount, 0);
-      const f = feeOfCourierPay(o, got); // part des frais du livreur sur ses espèces (le reste est sur le Mobile Money)
+      const f = wholeFee('courierCash'); // frais entiers s'ils sont sur les espèces du livreur (sinon sur le Mobile Money)
       add((r, k) => { r.pay.cash += got * k; r.courierCash += got * k; r.fees += f * k; if (old) r.cashOld += (got - f) * k; oldCash(r, got * k); oldFee(r, f * k); oldItem(r, (got - f) * k, 'livreur'); });
     }
   }
