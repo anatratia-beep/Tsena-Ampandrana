@@ -4,14 +4,14 @@
 // - Le vendeur voit sa propre feuille : ce qu'il doit remettre, et si le responsable l'a reçu.
 import { useState, type ReactNode } from 'react';
 import { audit, currentUser, useCan, useCurrentUser } from '../lib/auth';
-import { get, save, useTable } from '../lib/db';
+import { all, get, save, useTable } from '../lib/db';
 import type { Courier, Order } from '../lib/orders';
 import { canEditPayDate } from '../lib/orders';
 import { fmtAr, parseNum, parseAr } from '../lib/catalog';
 import { addDays, today } from '../lib/money';
 import { cancelHandover, changedSince, gapDue, gapsBefore, handoverHistory, openGaps, pagesOfDay, repayGap, receiveHandover, sellerDay, sellersOfDay, type Handover, type PageDay, type PendingSale, type SellerDay } from '../lib/handovers';
 import { printA4, a4Table, arA4, h } from '../lib/a4';
-import { cancelledRests, restLedger, type RestRow } from '../lib/situation';
+import { cancelledRests, restLedger, situation, type RestRow } from '../lib/situation';
 import { COUNT_LABELS, FIX_LABELS, mobFixOf, restOkOf, restSeenOf, setRestOk, setRestSeen, moneyCountOf, parseFormula, setMobFix, setMoneyCount, setPhoneSolde, type CountField, type FixField } from '../lib/moneyCount';
 import { userPages } from '../lib/scope';
 import { Badge, Button, Confirm, Empty, Help, IconButton, Modal, PageHead, TextField, fmtDate, toast } from '../ui/kit';
@@ -441,8 +441,19 @@ function RestFollow({ date }: { date: string }) {
 const mobSum = (xs: { method: string; amount: number }[], m: string) => xs.filter((x) => x.method === m).reduce((t, x) => t + x.amount, 0);
 /** + MVola / Orange / Airtel de ces ventes notés un jour suivant (client qui a payé, saisie faite plus tard) : comptés le jour de la vente. */
 const mobCalc = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => d.pay[m] - d.feeBy[m] - mobSum(d.mobOld, m) + mobSum(d.mobLate ?? [], m);
+/** Page par page : MVola / Orange / Airtel exactement comme la « Situation par page » de l'accueil (même jour, même
+ *  page : payé le jour de la vente + payé plus tard pour ces ventes, frais de livraison jamais comptés). */
+let sitCache: { date: string; orders: unknown; cats: unknown; rows: Map<string, { pay: Record<string, number>; later: Record<string, { l1: number; l2: number }> }> } | null = null;
+const homeMob = (date: string, pageId: string, m: 'mvola' | 'orange' | 'airtel') => {
+  const orders = all('orders'), cats = all('categories');
+  if (!sitCache || sitCache.date !== date || sitCache.orders !== orders || sitCache.cats !== cats)
+    sitCache = { date, orders, cats, rows: new Map(situation(date, date).rows.map((r) => [r.id, r as any])) };
+  const r = sitCache.rows.get(pageId); if (!r) return 0;
+  return (r.pay[m] || 0) + (r.later[m]?.l1 || 0) + (r.later[m]?.l2 || 0);
+};
 /** Montant affiché et totalisé : la correction saisie à la main (✏️) si elle existe, sinon le calcul. */
-const mobDay = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => mobFixOf(d.date, d.user.id, m) ?? mobCalc(d, m);
+const mobBase = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => ('pageId' in d ? homeMob(d.date, (d as PageDay).pageId, m) : mobCalc(d, m));
+const mobDay = (d: SellerDay, m: 'mvola' | 'orange' | 'airtel') => mobFixOf(d.date, d.user.id, m) ?? mobBase(d, m);
 const ddmmyy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}`;
 /** Total ventes affiché et totalisé : corrigé à la main (✏️) si besoin, sinon le calcul. */
 const salesDay = (d: SellerDay) => mobFixOf(d.date, d.user.id, 'sales') ?? d.sales;
@@ -450,7 +461,7 @@ const salesDay = (d: SellerDay) => mobFixOf(d.date, d.user.id, 'sales') ?? d.sal
 const toPayDay = (d: SellerDay) => { const c = dayCash(d); return d.toPay + (c.n1 - c.n1c) + (c.n2 - c.n2c); };
 /** Frais livreurs MVola / Orange Money affichés et totalisés : corrigés à la main (✏️) si besoin, sinon le calcul. */
 const feeDay = (d: SellerDay) => mobFixOf(d.date, d.user.id, 'fee') ?? d.feeMobile;
-const fixCalc = (d: SellerDay, f: FixField) => f === 'sales' ? d.sales : f === 'fee' ? d.feeMobile : f === 'n1' ? dayCash(d).n1c : f === 'n2' ? dayCash(d).n2c : mobCalc(d, f);
+const fixCalc = (d: SellerDay, f: FixField) => f === 'sales' ? d.sales : f === 'fee' ? d.feeMobile : f === 'n1' ? dayCash(d).n1c : f === 'n2' ? dayCash(d).n2c : mobBase(d, f);
 /** Case corrigeable (✏️) du versement : MVola / Orange / Airtel, total ventes, 1er et 2ème paiement espèces.
  *  Le montant corrigé est affiché et totalisé, le calcul reste visible ; « remettre » revient au calcul. */
 function MobCell({ d, m }: { d: SellerDay; m: FixField }) {
