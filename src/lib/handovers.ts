@@ -265,6 +265,9 @@ export function pagesOfDay(date: string): PageDay[] {
     const oldFee = (r: PageDay, n: number) => { if (!old) return; if (first) r.fee1 += n; else r.fee2 += n; };
     const oldItem = (r: PageDay, n: number, by: CashOld['by']) => { if (old && Math.round(n)) (r.cashOldItems ??= []).push({ orderId: o.id, number: o.number || '', client: o.name || '', day: saleDay(o), step: first ? 1 : 2, amount: n, by }); };
     const share = pageShare(o);
+    // Frais livreur payés en MVola / Orange / Airtel : une commande de plusieurs pages ne compte ses frais qu'une fois,
+    // sur une seule page (celle qui a la plus grande part de la commande).
+    const feePage = [...share].sort((x, y) => y[1] - x[1])[0]?.[0];
     const add = (f: (r: PageDay, k: number) => void) => { for (const [p, k] of share) { const r = row(p); f(r, k); rows.get(p)!.names.add(u.fullName); } };
     for (const p of o.payments || []) {
       if (p.method === 'cash' && p.receivedBy === 'courier') continue;
@@ -277,7 +280,7 @@ export function pagesOfDay(date: string): PageDay[] {
       // pris ses frais ; on retire sa part des frais de ce paiement (et non des espèces) pour ne pas gonfler MVola / Orange.
       const fs = p.receivedBy === 'courier' ? feeOfCourierPay(o, p.amount) : feeInShopPay(o, p.amount), m = p.method;
       add((r, k) => { r.pay[m] += p.amount * k; if (m === 'cash') { r.shopCash += p.amount * k; if (old) r.cashOld += (p.amount - fs) * k; oldCash(r, p.amount * k); r.fees += fs * k; oldFee(r, fs * k); oldItem(r, (p.amount - fs) * k, 'boutique'); }
-        else if (m === 'mvola' || m === 'orange' || m === 'airtel') { r.feeBy[m] += fs * k; r.feeMobile += fs * k; if (old) r.mobOld.push({ orderId: o.id, number: o.number || '', page: r.user.fullName, day: saleDay(o), method: m, amount: (p.amount - fs) * k }); } });
+        else if (m === 'mvola' || m === 'orange' || m === 'airtel') { if (r.pageId === feePage) { r.feeBy[m] += fs; r.feeMobile += fs; } if (old) r.mobOld.push({ orderId: o.id, number: o.number || '', page: r.user.fullName, day: saleDay(o), method: m, amount: (p.amount - fs) * k }); } });
     }
     if (o.courierSettledAt && dayOf(o.courierSettledAt) === date) {
       const got = (o.payments || []).filter((p) => p.method === 'cash' && p.receivedBy === 'courier').reduce((t, p) => t + p.amount, 0);
