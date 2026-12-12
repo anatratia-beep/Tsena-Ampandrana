@@ -8,7 +8,7 @@ import { fmtAr, fmtNum, nextNumber, parseNum, productVariants, useCatalog, varia
 import {
   addPayment, availableOf, backToPrepare, cancelOrder, cancelDeliveryToShop, MAX_REPORTS, reportCount, canPostpone, postponeOrder, cancelAfterReports, CHANNELS, completeAtShop, confirmOrder, dispatchOrder, exchangeBalance, findCustomer, fmtPhone,
   canReassign, customerIdFor, choiceQty, hasPendingChoice, needsSettlement, reassignCourier, isOutsideHours, isPickupZone, isWalkIn, orderLabel, handOverAtShop, itemsTotal, keptTotal, linePrice, markReady, normPhone, ORDER_STATUS, orderTotal, paidTotal, PAY_METHODS, recordReturn, remaining,
-  isSuperUser, canEditPayDate, canMoveValidation, moveValidationDay, priceOrder, removeLine, reservedIndex, totalQty, useWholesale, editPayment, courierSplit, withLineWholesale, keepLinePrices, stripKeptPrices, discountAr, stockShortages,
+  isSuperUser, canEditPayDate, canMoveValidation, moveValidationDay, priceOrder, removeLine, reservedIndex, totalQty, useWholesale, editPayment, splitPayment, courierSplit, withLineWholesale, keepLinePrices, stripKeptPrices, discountAr, stockShortages,
   type Courier, type Customer, type Order, type OrderLine, type OrderStatus, type PayMethod, type Payment, type Zone, orderText, customerText, findCustomerBy,
 } from '../lib/orders';
 import { useCompany } from '../lib/settings';
@@ -986,22 +986,39 @@ function EditPaymentModal({ order: o, payment: p, refOnly, onClose }: { order: O
   const [day, setDay] = useState(day0);
   const [reason, setReason] = useState(refOnly ? 'Référence vérifiée' : 'Erreur de saisie');
   const [busy, setBusy] = useState(false);
+  // 2 tranches : le client a payé une partie d'une façon, le reste d'une autre (ex. espèces + MVola).
+  const [split, setSplit] = useState(false);
+  const [amount2, setAmount2] = useState('');
+  const [method2, setMethod2] = useState<PayMethod>(p.method === 'cash' ? 'mvola' : 'cash');
+  const [ref2, setRef2] = useState('');
+  const n2 = parseAr(amount2) ?? NaN;
   const n = refOnly ? p.amount : parseAr(amount) ?? NaN;
   const hasCourier = !!(o.courierId || p.courierId);
-  const changed = n !== p.amount || method !== p.method || ref.trim() !== (p.ref ?? '') || by !== p.receivedBy || (dateOk && !!day && day !== day0);
+  const changed = (split && n2 > 0) || n !== p.amount || method !== p.method || ref.trim() !== (p.ref ?? '') || by !== p.receivedBy || (dateOk && !!day && day !== day0);
   const doSave = async () => {
     setBusy(true);
-    try { await editPayment(o, p.id, { amount: n, method: refOnly ? p.method : method, ref, receivedBy: refOnly ? p.receivedBy : by, day: dateOk && day ? day : undefined }, reason.trim() || undefined); toast(refOnly ? 'Référence enregistrée' : 'Paiement corrigé'); onClose(); }
+    try { if (split) { await splitPayment(o, p.id, { amount: n, method, ref, receivedBy: by, day: dateOk && day ? day : undefined }, { amount: n2, method: method2, ref: ref2 }, reason.trim() || undefined); toast('Paiement séparé en 2 tranches'); onClose(); return; }
+      await editPayment(o, p.id, { amount: n, method: refOnly ? p.method : method, ref, receivedBy: refOnly ? p.receivedBy : by, day: dateOk && day ? day : undefined }, reason.trim() || undefined); toast(refOnly ? 'Référence enregistrée' : 'Paiement corrigé'); onClose(); }
     catch (e: any) { toast(e?.message ?? String(e), 'error'); setBusy(false); }
   };
   return (
     <Modal title={refOnly ? `Référence du paiement — ${o.number}` : `Corriger un paiement — ${o.number}`} onClose={onClose}
-      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button busy={busy} disabled={isNaN(n) || !changed || (refOnly && !ref.trim())} onClick={doSave}>{refOnly ? 'Enregistrer la référence' : 'Enregistrer la correction'}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button busy={busy} disabled={isNaN(n) || !changed || (refOnly && !ref.trim()) || (split && !(n2 > 0 && n > 0))} onClick={doSave}>{refOnly ? 'Enregistrer la référence' : 'Enregistrer la correction'}</Button></>}>
       <div className="stack">
         <p className="small">Paiement : <strong>{fmtAr(p.amount)}</strong> ({PAY_METHODS[p.method]}{p.ref ? `, réf. ${p.ref}` : ''}, {p.receivedBy === 'shop' ? 'reçu par la boutique' : 'encaissé par le livreur'}) le {fmtDateTime(p.at)}.</p>
         {!refOnly && <div className="grid-2">
           <TextField label="Montant (Ar)" required value={amount} onChange={setAmount} inputMode="numeric" hint="0 pour annuler ce paiement" />
           <SelectField label="Moyen" value={method} onChange={(v) => setMethod(v as PayMethod)} options={manualMethods(method).map(([value, label]) => ({ value, label }))} />
+        </div>}
+        {!refOnly && <label className="row" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" className="perm-check" checked={split} onChange={(e) => { const on = e.target.checked; setSplit(on); if (on && !amount2) { setAmount2(''); } }} /><span><strong>Payé en 2 tranches</strong> <span className="small muted">(ex. une partie en espèces, le reste en MVola)</span></span></label>}
+        {split && <div className="card stack-s" style={{ background: 'var(--surface-2)' }}>
+          <strong className="small">2e tranche</strong>
+          <div className="grid-2">
+            <TextField label="Montant 2e tranche (Ar)" required value={amount2} onChange={(v) => { setAmount2(v); const x = parseAr(v); if (x != null && x >= 0 && x <= p.amount) setAmount(String(p.amount - x)); }} inputMode="numeric" />
+            <SelectField label="Moyen 2e tranche" value={method2} onChange={(v) => setMethod2(v as PayMethod)} options={manualMethods(method2).map(([value, label]) => ({ value, label }))} />
+          </div>
+          {method2 !== 'cash' && <TextField label="Référence 2e tranche" value={ref2} onChange={setRef2} />}
+          <p className="small muted" style={{ margin: 0 }}>1re tranche : {isNaN(n) ? '—' : fmtAr(n)} ({PAY_METHODS[method]}) + 2e tranche : {isNaN(n2) ? '—' : fmtAr(n2)} ({PAY_METHODS[method2]}) = <strong>{fmtAr((isNaN(n) ? 0 : n) + (isNaN(n2) ? 0 : n2))}</strong>{!isNaN(n) && !isNaN(n2) && n + n2 !== p.amount ? <span className="neg"> (paiement d’origine : {fmtAr(p.amount)})</span> : null}</p>
         </div>}
         <TextField label="Référence de la transaction" value={ref} onChange={setRef} autoFocus={refOnly} hint={method === 'cash' ? 'Pas nécessaire pour les espèces' : 'Numéro de la transaction MVola, Orange Money ou Airtel Money'} />
         {dateOk && <TextField label="Date du paiement" type="date" value={day} onChange={setDay} hint="Le jour où le client a vraiment payé (Responsable seulement)" />}
