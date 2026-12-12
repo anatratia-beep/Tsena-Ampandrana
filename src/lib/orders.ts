@@ -592,6 +592,21 @@ export async function editPayment(o: Order, paymentId: string, ch: { amount: num
   await audit('Paiement corrigé', `${o.number} : ${text}`, 'orders', o.id);
 }
 
+/** Paiement saisi en une fois alors que le client a payé en 2 tranches (ex. espèces + MVola) : le paiement est corrigé
+ *  (1re tranche) et une 2e tranche est ajoutée, même jour, même heure, reçue par la même personne. */
+export async function splitPayment(o: Order, paymentId: string, first: { amount: number; method: PayMethod; ref?: string; receivedBy?: 'shop' | 'courier'; day?: string }, second: { amount: number; method: PayMethod; ref?: string }, reason?: string) {
+  if (!(second.amount > 0)) throw new Error('Montant de la 2e tranche manquant.');
+  await editPayment(o, paymentId, first, reason ? `${reason} (2 tranches)` : '2 tranches');
+  const cur = get<Order>('orders', o.id) ?? o;
+  const p1 = (cur.payments || []).find((p) => p.id === paymentId); if (!p1) return;
+  const u = currentUser(), at = new Date().toISOString(), ref = second.ref?.trim() || undefined;
+  const pay: Payment = { id: newId(), at: p1.at, amount: second.amount, method: second.method, ref, receivedBy: p1.receivedBy, courierId: p1.courierId, userName: u?.fullName,
+    edits: [{ at, user: u?.fullName, fromAmount: 0, toAmount: second.amount, fromMethod: second.method, toMethod: second.method, reason: `2e tranche du paiement de ${p1.amount.toLocaleString('fr-FR')} Ar${reason ? ` — ${reason}` : ''}` }] };
+  const text = `Paiement en 2 tranches : ${p1.amount.toLocaleString('fr-FR')} Ar (${PAY_METHODS[p1.method]}) + ${second.amount.toLocaleString('fr-FR')} Ar (${PAY_METHODS[second.method]})`;
+  await save('orders', { id: o.id, payments: [...(cur.payments || []), pay], events: [...(cur.events || []), { at, text, user: u?.fullName }] });
+  await audit('Paiement corrigé', `${o.number} : ${text}`, 'orders', o.id);
+}
+
 export async function addPayment(o: Order, p: Omit<Payment, 'id' | 'at' | 'userName'>) {
   const pay: Payment = { ...p, id: newId(), at: bizNow(), userName: currentUser()?.fullName };
   await save('orders', { id: o.id, payments: [...(o.payments || []), pay] });
