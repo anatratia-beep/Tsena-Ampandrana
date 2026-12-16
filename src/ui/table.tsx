@@ -59,7 +59,11 @@ export function SortTable<T>({ cols, rows, empty = 'Aucune donnée sur la pério
 
 /** Exporte un ou plusieurs tableaux dans un fichier Excel. */
 export async function exportTables(filename: string, sheets: { name: string; cols: Col<any>[]; rows: any[]; notes?: string[] }[]) {
-  const blob = await writeXlsx(sheets.map((s) => {
+  downloadBlob(await tablesBlob(sheets), filename);
+}
+/** Fichier Excel des tableaux (sans le télécharger). */
+export async function tablesBlob(sheets: { name: string; cols: Col<any>[]; rows: any[]; notes?: string[] }[]): Promise<Blob> {
+  return writeXlsx(sheets.map((s) => {
     const cols = s.cols.filter((c) => !c.hide);
     return {
       name: s.name,
@@ -68,5 +72,4 @@ export async function exportTables(filename: string, sheets: { name: string; col
       notes: s.notes,
     };
   }));
-  downloadBlob(blob, filename);
 }

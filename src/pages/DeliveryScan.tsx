@@ -8,7 +8,10 @@ import { ORDER_STATUS, PAY_METHODS, fmtPhone, orderTotal, type Courier, type Ord
 import { itemName } from '../lib/print/doc';
 import { Badge, Button, IconButton, toast } from '../ui/kit';
 import { ScanModal, canScanCamera } from '../ui/scan';
-import { exportTables, type Col } from '../ui/table';
+import { exportTables, tablesBlob, type Col } from '../ui/table';
+import { downloadBlob } from '../lib/xlsx';
+import { DEFAULT_COMPANY, useCompany, type Company } from '../lib/settings';
+import { useCan } from '../lib/auth';
 import { todayYmdLocal } from './Orders';
 import { FeeBoard } from './Recap';
 import { daySynthesis } from '../lib/synthesis';
@@ -71,6 +74,42 @@ const RECAP_COLS: Col<RecapRow>[] = [
   { key: 'ret', label: 'Retours', value: (r) => r.returns, num: true },
 ];
 const recapRows = (s: Synth): RecapRow[] => [...s.couriers, { ...s.couriers[0], id: '_t', name: 'TOTAL', count: s.deliv.count, sans: s.deliv.sans, feesCash: s.feesCash, feesMvola: s.feesMvola, returns: s.deliv.returns }];
+
+// ---------- Cahier de livraison (Google Sheets) : copie exacte de la liste du jour ----------
+const sheetUrl = () => ({ ...DEFAULT_COMPANY, ...(get<Company>('settings', 'company') ?? {}) }).deliverySheetUrl?.trim() || '';
+const dayRows = (day: string) => all<Order>('orders').filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day).sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)); // même ordre qu'à l'écran
+/** Tableau du jour exactement comme à l'écran : mêmes colonnes, même ordre, ligne Total, puis le récap par livreur. */
+export function sheetTable(day: string): (string | number)[][] {
+  const rows = dayRows(day);
+  const out: (string | number)[][] = [COLS.map((c) => c.label + (c.money ? ' (Ar)' : ''))];
+  for (const o of rows) out.push(COLS.map((c) => c.value(o)));
+  out.push(COLS.map((c, i) => (i === 0 ? `Total (${rows.length})` : c.key === 'valeur' ? rows.reduce((t, o) => t + value(o), 0) : c.key === 'frais' ? rows.reduce((t, o) => t + fee(o), 0) : '')));
+  out.push(COLS.map(() => ''));
+  const s = daySynthesis(day, new Set(rows.map((o) => o.id)));
+  out.push(RECAP_COLS.map((c) => c.label + (c.money ? ' (Ar)' : '')).concat(Array(Math.max(0, COLS.length - RECAP_COLS.length)).fill('')));
+  for (const r of (rows.length ? recapRows(s) : [])) out.push(RECAP_COLS.map((c) => c.value(r)).concat(Array(Math.max(0, COLS.length - RECAP_COLS.length)).fill('')));
+  return out;
+}
+/** Remplace l'onglet du jour dans le cahier par la liste à jour. */
+export async function pushDayToSheet(day: string) {
+  const url = sheetUrl();
+  if (!url) return;
+  const [y, m, d] = day.split('-');
+  await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ sheet: `Livraisons ${d}-${m}-${y}`, rows: sheetTable(day) }) });
+}
+/** Tant que l'application est ouverte : toute modification de la liste du jour est recopiée dans le cahier (quelques secondes après). */
+export function useSheetMirror(enabled: boolean) {
+  const orders = useTable<Order>('orders');
+  useTable('settings');
+  const url = enabled ? sheetUrl() : '';
+  const last = useRef('');
+  const sig = useMemo(() => (url ? JSON.stringify(sheetTable(todayYmdLocal())) : ''), [orders, url]);
+  useEffect(() => {
+    if (!url || !sig || sig === last.current) return;
+    const t = window.setTimeout(() => { pushDayToSheet(todayYmdLocal()).then(() => { last.current = sig; }).catch(() => {}); }, 4000);
+    return () => clearTimeout(t);
+  }, [sig, url]);
+}
 
 export interface ScanResult { ok: boolean; text: string }
 /** Ajoute la commande du ticket scanné à la liste des livraisons du jour. */
@@ -143,6 +182,11 @@ export function ScanTab() {
   const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const today = todayYmdLocal();
+  const company = useCompany();
+  const can = useCan();
+  const url = company.deliverySheetUrl?.trim() || '';
+  const [cfg, setCfg] = useState(false);
+  const [urlDraft, setUrlDraft] = useState('');
 
   const rows = useMemo(() => orders.filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day)
     .sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)), [orders, day]);
@@ -162,6 +206,22 @@ export function ScanTab() {
   };
 
   const synth = useMemo(() => daySynthesis(day, new Set(rows.map((o) => o.id))), [rows, day]);
+  const sheets = () => [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }];
+  // Envoi par mail : fenêtre « Partager » de l'appareil (Mail, Gmail…) avec le fichier joint ;
+  // sinon le fichier est téléchargé et un e-mail s'ouvre, il reste à joindre le fichier.
+  const share = async () => {
+    const name = `Livraisons ${day}.xlsx`;
+    const blob = await tablesBlob(sheets());
+    const file = new File([blob], name, { type: blob.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const title = `Livraisons du ${new Date(day + 'T12:00:00').toLocaleDateString('fr-FR')} — ${company.name}`;
+    const text = `${title} : ${rows.length} livraison(s).`;
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title, text }); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
+    }
+    downloadBlob(blob, name);
+    toast('Fichier téléchargé : joignez-le à l’e-mail qui s’ouvre');
+    location.href = `mailto:${company.bossEmail || ''}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text + '\n\nFichier joint : ' + name)}`;
+  };
   const tot = (f: (o: Order) => number) => rows.reduce((s, o) => s + f(o), 0);
   const display = (c: Col<Order>, o: Order) => (c.money ? fmtAr(c.value(o) as number) : c.value(o));
 
@@ -172,9 +232,23 @@ export function ScanTab() {
           <h2 style={{ margin: 0 }}>Livraisons scannées</h2>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <input type="date" aria-label="Jour" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} />
-            <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }])}>Exporter Excel</Button>
+            <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, sheets())}>Exporter Excel</Button>
+            <Button variant="ghost" icon="send" disabled={!rows.length} onClick={share}>Envoyer par mail</Button>
           </div>
         </div>
+        {(url || can('users.manage')) && (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="small">{url ? <>Cahier Google Sheets : <strong>relié</strong>, la liste du jour y est recopiée à chaque changement (onglet « Livraisons {day.split('-').reverse().join('-')} »).</> : <>Cahier Google Sheets : <strong>pas encore relié</strong>.</>}</span>
+            {url && <Button variant="quiet" className="btn-sm" onClick={async () => { try { await pushDayToSheet(day); toast('Cahier mis à jour'); } catch (e: any) { toast(`Cahier : ${e.message}`, 'error'); } }}>Mettre à jour le cahier</Button>}
+            {can('users.manage') && <Button variant="quiet" className="btn-sm" onClick={() => { setUrlDraft(url); setCfg(!cfg); }}>{url ? 'Changer le lien' : 'Relier le cahier'}</Button>}
+          </div>
+        )}
+        {cfg && (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 320px', margin: 0 }}><input aria-label="Lien du cahier" placeholder="https://script.google.com/macros/s/…/exec" value={urlDraft} onChange={(e) => setUrlDraft(e.target.value)} /></div>
+            <Button onClick={async () => { const u = urlDraft.trim(); if (u && !/^https:\/\/script\.google\.com\//.test(u)) { toast('Le lien doit commencer par https://script.google.com/', 'error'); return; } await save('settings', { id: 'company', deliverySheetUrl: u }); await audit('Cahier de livraison relié', u ? 'lien enregistré' : 'lien retiré'); toast(u ? 'Cahier relié' : 'Cahier détaché'); setCfg(false); }}>Enregistrer</Button>
+          </div>
+        )}
         <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, depuis n’importe quelle page de l’application : la commande s’ajoute toute seule à la liste du jour.</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <div className="field" style={{ flex: '1 1 260px', margin: 0 }}>
