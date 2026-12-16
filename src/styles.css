@@ -436,6 +436,8 @@ button.stat { text-align: left; font: inherit; color: inherit; cursor: pointer; 
 .ticket .tk-cut { border-top: 1px dashed #999; margin: 12px 0; }
 .ticket .tk-qr { text-align: center; padding: 6px 0; }
 .ticket .tk-qr svg { width: 22mm; height: auto; max-width: 50%; }
+.ticket .tk-bar { text-align: center; padding: 4px 0; }
+.ticket .tk-bar svg { width: 45mm; max-width: 90%; height: 12mm; }
 .print-area { display: none; }
 @media print {
   body.printing > *:not(.print-area) { display: none !important; }

@@ -17,6 +17,7 @@ export type Block =
   | { k: 'line'; ch?: '-' | '=' }
   | { k: 'logo'; src?: string }   // src : logo propre à ce document (ex. logo de la page), sinon celui de la société
   | { k: 'qr'; data: string }
+  | { k: 'bar'; data: string }   // code-barres Code 128
   | { k: 'feed'; n?: number }
   | { k: 'cut' };
 
@@ -47,7 +48,7 @@ export function wrap(s: string, width: number): string[] {
 }
 
 /** big : double largeur et hauteur ; tall : double hauteur, largeur normale. */
-export interface Row { s: string; bold?: boolean; big?: boolean; tall?: boolean; logo?: boolean; logoSrc?: string; cut?: boolean; qr?: string }
+export interface Row { s: string; bold?: boolean; big?: boolean; tall?: boolean; logo?: boolean; logoSrc?: string; cut?: boolean; qr?: string; bar?: string }
 
 /**
  * Logo à dessiner pour une ligne « logo ». `allowed` : null = logos désactivés sur cette imprimante ;
@@ -70,6 +71,7 @@ export function layout(doc: PrintDoc, paperCols: number): Row[] {
   for (const b of doc.blocks) {
     if (b.k === 'logo') rows.push({ s: '', logo: true, logoSrc: b.src });
     else if (b.k === 'qr') rows.push({ s: '', qr: b.data });
+    else if (b.k === 'bar') rows.push({ s: '', bar: b.data });
     else if (b.k === 'cut') rows.push({ s: '', cut: true });
     else if (b.k === 'feed') for (let i = 0; i < (b.n ?? 1); i++) rows.push({ s: '' });
     else if (b.k === 'line') push({ s: (b.ch ?? '-').repeat(cols) });
@@ -241,6 +243,7 @@ export function deliveryTicketDoc(o: Order, company: Company): PrintDoc {
   b.push(T('Merci pour votre commande', { align: 'center' }));
   // QR code = numéro de commande : scanné à la sortie du colis (Livraisons → Scan du jour).
   b.push({ k: 'qr', data: o.number });
+  b.push({ k: 'bar', data: o.number });
   b.push(T(o.number, { align: 'center' }));
   return { title: `Ticket livraison ${o.number}`, blocks: b };
 }
