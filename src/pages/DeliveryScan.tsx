@@ -1,6 +1,6 @@
 // Livraisons scannées : chaque ticket livraison porte un QR code (numéro de commande).
 // On le scanne au moment où le colis sort : la commande s'ajoute à la liste du jour, exportable en Excel.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { audit, currentUser } from '../lib/auth';
 import { get, save, useTable } from '../lib/db';
 import { fmtAr } from '../lib/catalog';
@@ -20,7 +20,7 @@ const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
  * Touche physique → caractère, quelle que soit la disposition du clavier (AZERTY ou QWERTY) :
  * un lecteur de code-barres USB « tape » comme un clavier américain, ce qui donne « &é" » au lieu de « 123 » sur un Mac AZERTY.
  */
-function keyChar(e: React.KeyboardEvent): string {
+function keyChar(e: KeyboardEvent): string {
   const c = e.code;
   if (/^Key[A-Z]$/.test(c)) return c.slice(3);
   if (/^Digit\d$/.test(c)) return c.slice(5);
@@ -105,18 +105,33 @@ export function ScanTab() {
     toast(`${o.number} retirée de la liste`);
   };
 
-  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+  // Lecteur de code-barres USB = clavier très rapide. On écoute toute la page (pas besoin de cliquer dans la case),
+  // et on valide sur Entrée, sur Tab, ou tout seul après une courte pause (lecteurs réglés sans touche de fin).
+  const scanRef = useRef(scan); scanRef.current = scan;
+  useEffect(() => {
+    let timer = 0, lastAt = 0, fast = 0;
+    const flush = () => { const v = buf.current; buf.current = ''; fast = 0; setCode(''); if (v.trim()) scanRef.current(v); };
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const mine = t === input.current;
+      if (!mine && t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Enter' || (e.key === 'Tab' && buf.current)) { e.preventDefault(); clearTimeout(timer); flush(); return; }
+      if (e.key === 'Backspace') { if (mine) { e.preventDefault(); buf.current = buf.current.slice(0, -1); setCode(buf.current); } return; }
+      const ch = keyChar(e);
+      if (!ch) return;
       e.preventDefault();
-      const v = buf.current.length >= code.length ? buf.current : code;
-      buf.current = ''; setCode('');
-      scan(v);
-      return;
-    }
-    if (e.key === 'Backspace') { buf.current = buf.current.slice(0, -1); return; }
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    buf.current += keyChar(e);
-  };
+      const now = Date.now();
+      if (now - lastAt < 60) fast++; else if (buf.current) fast = 0;
+      lastAt = now;
+      buf.current += ch; setCode(buf.current);
+      clearTimeout(timer);
+      // Saisie très rapide (lecteur) : validée toute seule après 250 ms sans nouvelle touche.
+      timer = window.setTimeout(() => { if (fast >= 3 && buf.current.length >= 4) flush(); }, 250);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); clearTimeout(timer); };
+  }, []);
 
   const synth = useMemo(() => daySynthesis(day, new Set(rows.map((o) => o.id))), [rows, day]);
   const tot = (f: (o: Order) => number) => rows.reduce((s, o) => s + f(o), 0);
@@ -132,11 +147,11 @@ export function ScanTab() {
             <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }])}>Exporter Excel</Button>
           </div>
         </div>
-        <p className="small muted" style={{ margin: 0 }}>Cliquez dans la case puis scannez le QR code du ticket livraison avec le lecteur : la commande s’ajoute à la liste du jour.</p>
+        <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, cette page ouverte : la commande s’ajoute à la liste du jour.</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <div className="field" style={{ flex: '1 1 260px', margin: 0 }}>
             <input ref={input} autoFocus aria-label="Code scanné" placeholder="Scanner le ticket livraison (ou taper le n° + Entrée)…" value={code}
-              onChange={(e) => { setCode(e.target.value); if (!e.target.value) buf.current = ''; }} onKeyDown={onKey} />
+              onChange={() => {}} />
           </div>
           {canScanCamera() && <Button variant="ghost" icon="eye" onClick={() => setCam(true)}>Caméra</Button>}
         </div>
