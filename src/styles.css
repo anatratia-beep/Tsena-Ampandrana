@@ -1656,10 +1656,11 @@ a.bell { text-decoration: none; }
 .nopage-seller { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; background: #EFEAFE; color: #5B3FD0; font-weight: 700; }
 .btn.nopage-fix { background: #FFF2DC; color: #8A5A00; border: 1px solid #F3D9A4; margin-top: 4px; }
 
-/* Scan du jour : petit tableau récap (comme un tableau Excel) */
-.mini-recap { border-collapse: collapse; font-size: 14px; min-width: 300px; max-width: 100%; border: 2px solid var(--brand, #5b3fd6); }
-.mini-recap th { background: color-mix(in srgb, var(--brand, #5b3fd6) 15%, transparent); font-weight: 700; text-transform: uppercase; font-size: 12px; padding: 6px 12px; border: 1px solid var(--line, #ddd); text-align: center; }
-.mini-recap td { padding: 5px 12px; border: 1px dotted var(--line, #ccc); }
-.mini-recap td:first-child { text-transform: uppercase; }
-.mini-recap .mr-total td { font-weight: 700; border-top: 1px solid var(--line, #bbb); }
-.mini-recap .mr-gap td { border: none; padding: 3px; }
+/* Scan du jour : même récap que « Récap livraison », en petit */
+.fee-board-sm { display: inline-block; max-width: 100%; }
+.fee-board-sm table { min-width: 0; width: auto; }
+.fee-board-sm thead th { font-size: .68rem; padding: 6px 10px; max-width: 110px; }
+.fee-board-sm .fee-sub { font-size: .62rem; }
+.fee-board-sm tbody th, .fee-board-sm tbody td { font-size: .82rem; padding: 5px 10px; }
+.fee-board-sm td.fee-main { font-size: .86rem; }
+.fee-board-sm tr.fee-total > * { font-size: .88rem; vertical-align: middle; }
