@@ -123,7 +123,7 @@ function header(c: Brand, withLogo = true): Block[] {
   return b;
 }
 
-function itemName(variantId: string) {
+export function itemName(variantId: string) {
   const v = get<Variant>('variants', variantId);
   const p = v && get<Product>('products', v.productId);
   const vl = variantLabel(v);
@@ -239,6 +239,9 @@ export function deliveryTicketDoc(o: Order, company: Company): PrintDoc {
   b.push(P('TOTAL', ar(due), { bold: true }));
   b.push(L('='));
   b.push(T('Merci pour votre commande', { align: 'center' }));
+  // QR code = numéro de commande : scanné à la sortie du colis (Livraisons → Scan du jour).
+  b.push({ k: 'qr', data: o.number });
+  b.push(T(o.number, { align: 'center' }));
   return { title: `Ticket livraison ${o.number}`, blocks: b };
 }
 

@@ -12,6 +12,7 @@ import { PeriodPicker, defaultPeriod, inPeriod, type Period } from '../ui/period
 import { matchQuery } from '../lib/catalog';
 import { ReassignModal, ReturnModal, OrderRow, ValidationDay, todayYmdLocal } from './Orders';
 import { CourierReturn } from './CourierReturn';
+import { ScanTab } from './DeliveryScan';
 import { FeeBoard } from './Recap';
 import { daySynthesis } from '../lib/synthesis';
 import { FUND_KINDS, addFundMove, fundFeeOf, fundStatement, removeFundMove, setFundFee, type FundKind, type FundMove } from '../lib/courierFund';
@@ -27,6 +28,7 @@ const TABS = [
   { key: 'a-livrer', label: 'En attente de livraison', perm: 'orders.dispatch' },
   { key: 'en-cours', label: 'En livraison', perm: 'deliveries.manage' },
   { key: 'retour', label: 'Retour livreur', perm: 'deliveries.manage' },
+  { key: 'scan', label: 'Scan du jour', perm: 'deliveries.manage' },
   { key: 'zones', label: 'Zones et frais', perm: 'couriers.view' },
   { key: 'recap', label: 'Récap livraison', perm: 'couriers.view' },
   { key: 'caisse-frais', label: 'Caisse frais', perm: 'couriers.view' },
@@ -75,6 +77,7 @@ export function DeliveriesPage() {
       {cur.key === 'a-livrer' && <ToDeliver />}
       {cur.key === 'en-cours' && <OutNow />}
       {cur.key === 'retour' && <CourierReturn />}
+      {cur.key === 'scan' && <ScanTab />}
       {cur.key === 'livreurs' && <Couriers />}
       {cur.key === 'zones' && <Zones />}
       {cur.key === 'recap' && <DayRecapTab />}
