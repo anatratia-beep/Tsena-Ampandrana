@@ -56,6 +56,34 @@ const COLS: Col<Order>[] = [
   { key: 'resp', label: 'Responsable', value: (o) => o.createdByName || '', width: 16 },
 ];
 
+/** Moyen mobile de la commande (MVola / Orange Money) : celui qui a reçu le plus, sinon aucun. */
+function mobileOf(o: Order): 'mvola' | 'orange' | '' {
+  const m = { mvola: 0, orange: 0 };
+  for (const p of o.payments) if (p.amount > 0 && (p.method === 'mvola' || p.method === 'orange')) m[p.method] += p.amount;
+  return m.mvola || m.orange ? (m.mvola >= m.orange ? 'mvola' : 'orange') : '';
+}
+interface CourierRecap { name: string; n: number; value: number; fee: number; feeMvola: number; feeOrange: number }
+function recapOf(rows: Order[]): CourierRecap[] {
+  const by = new Map<string, CourierRecap>();
+  for (const o of rows) {
+    const name = get<Courier>('couriers', o.courierId || '')?.name || 'Sans livreur';
+    const r = by.get(name) ?? { name, n: 0, value: 0, fee: 0, feeMvola: 0, feeOrange: 0 };
+    r.n++; r.value += value(o); r.fee += fee(o);
+    const mob = mobileOf(o);
+    if (mob === 'mvola') r.feeMvola += fee(o); else if (mob === 'orange') r.feeOrange += fee(o);
+    by.set(name, r);
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'fr'));
+}
+const RECAP_COLS: Col<CourierRecap>[] = [
+  { key: 'name', label: 'Livreur', value: (r) => r.name, width: 18 },
+  { key: 'n', label: 'Livraisons', value: (r) => r.n, num: true, total: true },
+  { key: 'value', label: 'Valeur article', value: (r) => r.value, money: true, total: true },
+  { key: 'fee', label: 'Frais de livraison', value: (r) => r.fee, money: true, total: true },
+  { key: 'mvola', label: 'dont frais MVola', value: (r) => r.feeMvola, money: true, total: true },
+  { key: 'orange', label: 'dont frais Orange Money', value: (r) => r.feeOrange, money: true, total: true },
+];
+
 export function ScanTab() {
   const orders = useTable<Order>('orders');
   const [day, setDay] = useState(todayYmdLocal());
@@ -102,6 +130,7 @@ export function ScanTab() {
     buf.current += keyChar(e);
   };
 
+  const recap = useMemo(() => recapOf(rows), [rows]);
   const tot = (f: (o: Order) => number) => rows.reduce((s, o) => s + f(o), 0);
   const display = (c: Col<Order>, o: Order) => (c.money ? fmtAr(c.value(o) as number) : c.value(o));
 
@@ -112,7 +141,7 @@ export function ScanTab() {
           <h2 style={{ margin: 0 }}>Livraisons scannées</h2>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <input type="date" aria-label="Jour" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} />
-            <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }])}>Exporter Excel</Button>
+            <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recap }])}>Exporter Excel</Button>
           </div>
         </div>
         <p className="small muted" style={{ margin: 0 }}>Cliquez dans la case puis scannez le QR code du ticket livraison avec le lecteur : la commande s’ajoute à la liste du jour.</p>
@@ -125,6 +154,20 @@ export function ScanTab() {
         </div>
         {last && <div className={`notice ${last.ok ? 'notice-ok' : 'notice-danger'}`}><span>{last.text}</span></div>}
       </div>
+      {rows.length > 0 && (
+        <div className="card-pad" style={{ paddingTop: 0 }}>
+          <h3 style={{ margin: '0 0 6px' }}>Récap par livreur</h3>
+          <div className="table-wrap">
+            <table className="table table-report">
+              <thead><tr>{RECAP_COLS.map((c) => <th key={c.key} className={c.num || c.money ? 't-num' : ''}>{c.label}</th>)}</tr></thead>
+              <tbody>
+                {recap.map((r) => <tr key={r.name}>{RECAP_COLS.map((c) => { const v = c.value(r); return <td key={c.key} className={c.num || c.money ? 't-num' : ''}>{c.key === 'name' ? <strong>{v}</strong> : c.money ? (v ? fmtAr(v as number) : '—') : v}</td>; })}</tr>)}
+                {recap.length > 1 && <tr className="t-total">{RECAP_COLS.map((c, i) => <td key={c.key} className={c.num || c.money ? 't-num' : ''}>{i === 0 ? 'Total' : c.money ? fmtAr(recap.reduce((t, r) => t + (c.value(r) as number), 0)) : recap.reduce((t, r) => t + (c.value(r) as number), 0)}</td>)}</tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {!rows.length ? <p className="card-pad small muted">Aucune livraison scannée {day === today ? "aujourd'hui" : 'ce jour-là'}.</p> : (
         <div className="table-wrap">
           <table className="table table-report">
