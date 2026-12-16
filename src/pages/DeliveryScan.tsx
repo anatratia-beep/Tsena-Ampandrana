@@ -154,20 +154,23 @@ export function ScanTab() {
         </div>
         {last && <div className={`notice ${last.ok ? 'notice-ok' : 'notice-danger'}`}><span>{last.text}</span></div>}
       </div>
-      {rows.length > 0 && (
-        <div className="card-pad" style={{ paddingTop: 0 }}>
-          <h3 style={{ margin: '0 0 6px' }}>Récap par livreur</h3>
-          <div className="table-wrap">
-            <table className="table table-report">
-              <thead><tr>{RECAP_COLS.map((c) => <th key={c.key} className={c.num || c.money ? 't-num' : ''}>{c.label}</th>)}</tr></thead>
+      {rows.length > 0 && (() => {
+        const sum = (f: (r: CourierRecap) => number) => recap.reduce((t, r) => t + f(r), 0);
+        return (
+          <div className="card-pad" style={{ paddingTop: 0 }}>
+            <table className="mini-recap">
+              <thead><tr><th>Livreur</th><th>Livraisons</th><th>Vola</th></tr></thead>
               <tbody>
-                {recap.map((r) => <tr key={r.name}>{RECAP_COLS.map((c) => { const v = c.value(r); return <td key={c.key} className={c.num || c.money ? 't-num' : ''}>{c.key === 'name' ? <strong>{v}</strong> : c.money ? (v ? fmtAr(v as number) : '—') : v}</td>; })}</tr>)}
-                {recap.length > 1 && <tr className="t-total">{RECAP_COLS.map((c, i) => <td key={c.key} className={c.num || c.money ? 't-num' : ''}>{i === 0 ? 'Total' : c.money ? fmtAr(recap.reduce((t, r) => t + (c.value(r) as number), 0)) : recap.reduce((t, r) => t + (c.value(r) as number), 0)}</td>)}</tr>}
+                {recap.map((r) => <tr key={r.name}><td>{r.name}</td><td className="t-num">{r.n}</td><td className="t-num">{fmtAr(r.value)}</td></tr>)}
+                <tr className="mr-total"><td>Total</td><td className="t-num">{sum((r) => r.n)}</td><td className="t-num">{fmtAr(sum((r) => r.value))}</td></tr>
+                <tr className="mr-gap"><td colSpan={3} /></tr>
+                <tr><td colSpan={2}>Frais MVola</td><td className="t-num">{fmtAr(sum((r) => r.feeMvola))}</td></tr>
+                <tr><td colSpan={2}>Frais Orange Money</td><td className="t-num">{fmtAr(sum((r) => r.feeOrange))}</td></tr>
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {!rows.length ? <p className="card-pad small muted">Aucune livraison scannée {day === today ? "aujourd'hui" : 'ce jour-là'}.</p> : (
         <div className="table-wrap">
           <table className="table table-report">
