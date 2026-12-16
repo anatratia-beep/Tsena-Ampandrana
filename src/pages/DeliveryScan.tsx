@@ -2,7 +2,7 @@
 // On le scanne au moment où le colis sort : la commande s'ajoute à la liste du jour, exportable en Excel.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { audit, currentUser } from '../lib/auth';
-import { get, save, useTable } from '../lib/db';
+import { all, get, save, useTable } from '../lib/db';
 import { fmtAr } from '../lib/catalog';
 import { ORDER_STATUS, PAY_METHODS, fmtPhone, orderTotal, type Courier, type Order, type Zone } from '../lib/orders';
 import { itemName } from '../lib/print/doc';
@@ -72,66 +72,94 @@ const RECAP_COLS: Col<RecapRow>[] = [
 ];
 const recapRows = (s: Synth): RecapRow[] => [...s.couriers, { ...s.couriers[0], id: '_t', name: 'TOTAL', count: s.deliv.count, sans: s.deliv.sans, feesCash: s.feesCash, feesMvola: s.feesMvola, returns: s.deliv.returns }];
 
+export interface ScanResult { ok: boolean; text: string }
+/** Ajoute la commande du ticket scanné à la liste des livraisons du jour. */
+export async function scanDelivery(raw: string): Promise<ScanResult> {
+  const t = raw.trim();
+  const today = todayYmdLocal();
+  const o = findScannedOrder(t, all<Order>('orders'));
+  if (!o) return { ok: false, text: `Code inconnu : ${t.length > 30 ? '…' + t.slice(-20) : t}` };
+  if (o.status === 'cancelled') return { ok: false, text: `${o.number} est annulée : pas ajoutée` };
+  if (o.scannedOutAt && ymdOf(o.scannedOutAt) === today) return { ok: true, text: `${o.number} déjà dans la liste (${o.name || 'client'})` };
+  await save('orders', { id: o.id, scannedOutAt: new Date().toISOString(), scannedOutBy: currentUser()?.fullName });
+  await audit('Livraison scannée', `${o.number} · ${o.name || ''}`);
+  return { ok: true, text: `${o.number} ajoutée aux livraisons du jour : ${o.name || 'client'}` };
+}
+
+const SCAN_INPUT = 'delivery-scan-input';
+/**
+ * Lecteur de code-barres USB = clavier très rapide. Écouté dans toute l'application (pas besoin d'ouvrir une page ni de
+ * cliquer dans une case) : un ticket livraison scanné s'ajoute tout seul aux « Livraisons scannées » du jour.
+ * Validation sur Entrée, Tab, ou après une courte pause. Ignoré quand on écrit dans une autre case (ex. caisse).
+ */
+export function useDeliveryScanner(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    let buf = '', timer = 0, lastAt = 0, fast = 0;
+    const show = (v: string) => window.dispatchEvent(new CustomEvent('tsena:scan-buf', { detail: v }));
+    const flush = async (manual: boolean) => {
+      const v = buf; buf = ''; fast = 0; show('');
+      if (!v.trim()) return;
+      // Hors de la case de scan : seulement un vrai numéro de commande (pas une frappe au clavier ordinaire).
+      if (!manual && !findScannedOrder(v, all<Order>('orders'))) return;
+      const r = await scanDelivery(v);
+      window.dispatchEvent(new CustomEvent('tsena:scan', { detail: r }));
+      toast(r.text, r.ok ? 'ok' : 'error');
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const mine = !!t && t.id === SCAN_INPUT;
+      if (!mine && t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const now = Date.now();
+      if (e.key === 'Enter' || (e.key === 'Tab' && buf)) {
+        if (!buf) return;
+        const quick = fast >= 3 || mine;
+        if (quick) { e.preventDefault(); clearTimeout(timer); void flush(mine); }
+        else { buf = ''; fast = 0; }
+        return;
+      }
+      if (e.key === 'Backspace') { if (mine) { e.preventDefault(); buf = buf.slice(0, -1); show(buf); } return; }
+      const ch = keyChar(e);
+      if (!ch) return;
+      if (now - lastAt > 300 && !mine) { buf = ''; fast = 0; }   // frappe isolée : on recommence
+      if (now - lastAt < 60) fast++;
+      lastAt = now;
+      buf += ch;
+      if (mine) { e.preventDefault(); show(buf); }
+      clearTimeout(timer);
+      timer = window.setTimeout(() => { if (fast >= 3 && buf.length >= 4) void flush(mine); else if (!mine) { buf = ''; fast = 0; } }, 250);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); clearTimeout(timer); };
+  }, [enabled]);
+}
+
 export function ScanTab() {
   const orders = useTable<Order>('orders');
   const [day, setDay] = useState(todayYmdLocal());
   const [code, setCode] = useState('');
   const [cam, setCam] = useState(false);
   const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null);
-  const buf = useRef('');
   const input = useRef<HTMLInputElement>(null);
   const today = todayYmdLocal();
 
   const rows = useMemo(() => orders.filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day)
     .sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)), [orders, day]);
 
-  const scan = async (raw: string) => {
-    const t = raw.trim();
-    if (!t) return;
-    const o = findScannedOrder(t, orders);
-    if (!o) { setLast({ ok: false, text: `Code inconnu : ${t.length > 30 ? '…' + t.slice(-20) : t}` }); toast(`Code inconnu : ${t}`, 'error'); return; }
-    if (o.status === 'cancelled') { setLast({ ok: false, text: `${o.number} est annulée : pas ajoutée` }); toast(`${o.number} est annulée`, 'error'); return; }
-    if (o.scannedOutAt && ymdOf(o.scannedOutAt) === today) { setLast({ ok: true, text: `${o.number} déjà dans la liste (${o.name || 'client'})` }); return; }
-    const by = currentUser()?.fullName;
-    await save('orders', { id: o.id, scannedOutAt: new Date().toISOString(), scannedOutBy: by });
-    await audit('Livraison scannée', `${o.number} · ${o.name || ''}`);
-    setLast({ ok: true, text: `${o.number} ajoutée : ${o.name || 'client'}` });
-    if (day !== today) setDay(today);
-  };
+  const scan = async (raw: string) => { const r = await scanDelivery(raw); setLast(r); if (!r.ok) toast(r.text, 'error'); if (day !== today) setDay(today); };
+  useEffect(() => {
+    const onRes = (e: Event) => { setLast((e as CustomEvent<ScanResult>).detail); setDay(todayYmdLocal()); };
+    const onBuf = (e: Event) => setCode((e as CustomEvent<string>).detail);
+    window.addEventListener('tsena:scan', onRes); window.addEventListener('tsena:scan-buf', onBuf);
+    return () => { window.removeEventListener('tsena:scan', onRes); window.removeEventListener('tsena:scan-buf', onBuf); };
+  }, []);
 
   const unscan = async (o: Order) => {
     await save('orders', { id: o.id, scannedOutAt: null as any, scannedOutBy: null as any });
     await audit('Livraison scannée retirée', o.number);
     toast(`${o.number} retirée de la liste`);
   };
-
-  // Lecteur de code-barres USB = clavier très rapide. On écoute toute la page (pas besoin de cliquer dans la case),
-  // et on valide sur Entrée, sur Tab, ou tout seul après une courte pause (lecteurs réglés sans touche de fin).
-  const scanRef = useRef(scan); scanRef.current = scan;
-  useEffect(() => {
-    let timer = 0, lastAt = 0, fast = 0;
-    const flush = () => { const v = buf.current; buf.current = ''; fast = 0; setCode(''); if (v.trim()) scanRef.current(v); };
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      const mine = t === input.current;
-      if (!mine && t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Enter' || (e.key === 'Tab' && buf.current)) { e.preventDefault(); clearTimeout(timer); flush(); return; }
-      if (e.key === 'Backspace') { if (mine) { e.preventDefault(); buf.current = buf.current.slice(0, -1); setCode(buf.current); } return; }
-      const ch = keyChar(e);
-      if (!ch) return;
-      e.preventDefault();
-      const now = Date.now();
-      if (now - lastAt < 60) fast++; else if (buf.current) fast = 0;
-      lastAt = now;
-      buf.current += ch; setCode(buf.current);
-      clearTimeout(timer);
-      // Saisie très rapide (lecteur) : validée toute seule après 250 ms sans nouvelle touche.
-      timer = window.setTimeout(() => { if (fast >= 3 && buf.current.length >= 4) flush(); }, 250);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => { window.removeEventListener('keydown', onKey, true); clearTimeout(timer); };
-  }, []);
 
   const synth = useMemo(() => daySynthesis(day, new Set(rows.map((o) => o.id))), [rows, day]);
   const tot = (f: (o: Order) => number) => rows.reduce((s, o) => s + f(o), 0);
@@ -147,10 +175,10 @@ export function ScanTab() {
             <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }])}>Exporter Excel</Button>
           </div>
         </div>
-        <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, cette page ouverte : la commande s’ajoute à la liste du jour.</p>
+        <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, depuis n’importe quelle page de l’application : la commande s’ajoute toute seule à la liste du jour.</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <div className="field" style={{ flex: '1 1 260px', margin: 0 }}>
-            <input ref={input} autoFocus aria-label="Code scanné" placeholder="Scanner le ticket livraison (ou taper le n° + Entrée)…" value={code}
+            <input ref={input} id={SCAN_INPUT} autoFocus aria-label="Code scanné" placeholder="Scanner le ticket livraison (ou taper le n° + Entrée)…" value={code}
               onChange={() => {}} />
           </div>
           {canScanCamera() && <Button variant="ghost" icon="eye" onClick={() => setCam(true)}>Caméra</Button>}
