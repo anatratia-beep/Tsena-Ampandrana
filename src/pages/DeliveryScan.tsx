@@ -1,3 +1,4 @@
+import { sheetLayout } from '../lib/sheetLayout';
 // Livraisons scannées : chaque ticket livraison porte un QR code (numéro de commande).
 // On le scanne au moment où le colis sort : la commande s'ajoute à la liste du jour, exportable en Excel.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -95,7 +96,7 @@ export async function pushDayToSheet(day: string) {
   const url = sheetUrl();
   if (!url) return;
   const [y, m, d] = day.split('-');
-  await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ sheet: `Livraisons ${d}-${m}-${y}`, rows: sheetTable(day) }) });
+  await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify((() => { const rows = sheetTable(day); return { sheet: `Livraisons ${d}-${m}-${y}`, rows, ...sheetLayout(day, rows) }; })()) });
 }
 /** Tant que l'application est ouverte : toute modification de la liste du jour est recopiée dans le cahier (quelques secondes après). */
 export function useSheetMirror(enabled: boolean) {
