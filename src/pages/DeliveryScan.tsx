@@ -8,7 +8,9 @@ import { ORDER_STATUS, PAY_METHODS, fmtPhone, orderTotal, type Courier, type Ord
 import { itemName } from '../lib/print/doc';
 import { Badge, Button, IconButton, toast } from '../ui/kit';
 import { ScanModal, canScanCamera } from '../ui/scan';
-import { exportTables, type Col } from '../ui/table';
+import { exportTables, tablesBlob, type Col } from '../ui/table';
+import { downloadBlob } from '../lib/xlsx';
+import { useCompany } from '../lib/settings';
 import { todayYmdLocal } from './Orders';
 import { FeeBoard } from './Recap';
 import { daySynthesis } from '../lib/synthesis';
@@ -143,6 +145,7 @@ export function ScanTab() {
   const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const today = todayYmdLocal();
+  const company = useCompany();
 
   const rows = useMemo(() => orders.filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day)
     .sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)), [orders, day]);
@@ -162,6 +165,22 @@ export function ScanTab() {
   };
 
   const synth = useMemo(() => daySynthesis(day, new Set(rows.map((o) => o.id))), [rows, day]);
+  const sheets = () => [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }];
+  // Envoi par mail : fenêtre « Partager » de l'appareil (Mail, Gmail…) avec le fichier joint ;
+  // sinon le fichier est téléchargé et un e-mail s'ouvre, il reste à joindre le fichier.
+  const share = async () => {
+    const name = `Livraisons ${day}.xlsx`;
+    const blob = await tablesBlob(sheets());
+    const file = new File([blob], name, { type: blob.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const title = `Livraisons du ${new Date(day + 'T12:00:00').toLocaleDateString('fr-FR')} — ${company.name}`;
+    const text = `${title} : ${rows.length} livraison(s).`;
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title, text }); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
+    }
+    downloadBlob(blob, name);
+    toast('Fichier téléchargé : joignez-le à l’e-mail qui s’ouvre');
+    location.href = `mailto:${company.bossEmail || ''}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text + '\n\nFichier joint : ' + name)}`;
+  };
   const tot = (f: (o: Order) => number) => rows.reduce((s, o) => s + f(o), 0);
   const display = (c: Col<Order>, o: Order) => (c.money ? fmtAr(c.value(o) as number) : c.value(o));
 
@@ -172,7 +191,8 @@ export function ScanTab() {
           <h2 style={{ margin: 0 }}>Livraisons scannées</h2>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <input type="date" aria-label="Jour" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} />
-            <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }])}>Exporter Excel</Button>
+            <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, sheets())}>Exporter Excel</Button>
+            <Button variant="ghost" icon="send" disabled={!rows.length} onClick={share}>Envoyer par mail</Button>
           </div>
         </div>
         <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, depuis n’importe quelle page de l’application : la commande s’ajoute toute seule à la liste du jour.</p>
