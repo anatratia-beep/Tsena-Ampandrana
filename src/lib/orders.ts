@@ -91,6 +91,8 @@ export interface Order extends BaseRecord {
   courierCheckedAt?: string; courierCheckedBy?: string;
   /** Ticket livraison scanné à la sortie du colis (liste des livraisons du jour). */
   scannedOutAt?: string; scannedOutBy?: string;
+  /** Ligne ajoutée au cahier de livraison Google Sheets. */
+  sheetSentAt?: string;
   returnedAt?: string;
   cashGiven?: number;             // espèces données par le client (vente sur place), pour la monnaie sur le ticket
   courierSettledAt?: string;      // versement du livreur validé (étape 6) : plus de changement de livreur

@@ -10,6 +10,8 @@ import { Badge, Button, IconButton, toast } from '../ui/kit';
 import { ScanModal, canScanCamera } from '../ui/scan';
 import { exportTables, type Col } from '../ui/table';
 import { todayYmdLocal } from './Orders';
+import { DEFAULT_COMPANY, type Company } from '../lib/settings';
+import { useCan } from '../lib/auth';
 import { FeeBoard } from './Recap';
 import { daySynthesis } from '../lib/synthesis';
 
@@ -72,6 +74,27 @@ const RECAP_COLS: Col<RecapRow>[] = [
 ];
 const recapRows = (s: Synth): RecapRow[] => [...s.couriers, { ...s.couriers[0], id: '_t', name: 'TOTAL', count: s.deliv.count, sans: s.deliv.sans, feesCash: s.feesCash, feesMvola: s.feesMvola, returns: s.deliv.returns }];
 
+// ---------- Cahier de livraison (Google Sheets) ----------
+/** Colonnes dans l'ordre du cahier : LIEU, CLIENT, CONTACT, LIVREUR, VALEUR ARTICLE, ARTICLES, FRAIS DE LIVRAISON, (vide), STATUS, MOYEN DE PAIEMENT, RESPONSABLE. */
+export function sheetRow(o: Order): (string | number)[] {
+  const v = (k: string) => COLS.find((c) => c.key === k)!.value(o);
+  const lieu = o.place || get<Zone>('zones', o.zoneId || '')?.name || '';
+  return [lieu.toUpperCase(), String(v('client')).toUpperCase(), v('contact'), String(v('livreur')).toUpperCase(), value(o),
+    String(v('articles')).toUpperCase(), fee(o), '', String(v('status')).toUpperCase(), String(v('pay')).toUpperCase(), String(v('resp')).toUpperCase()];
+}
+const sheetUrl = () => ({ ...DEFAULT_COMPANY, ...(get<Company>('settings', 'company') ?? {}) }).deliverySheetUrl?.trim() || '';
+/** Envoie les commandes au cahier (une ligne chacune) ; renvoie le nombre envoyé. */
+export async function sendToSheet(list: Order[]): Promise<number> {
+  const url = sheetUrl();
+  const todo = list.filter((o) => !o.sheetSentAt);
+  if (!url || !todo.length) return 0;
+  // Apps Script : POST « simple » (text/plain) sans lecture de la réponse, accepté sans autorisation particulière du navigateur.
+  await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ rows: todo.map(sheetRow), day: todayYmdLocal() }) });
+  const at = new Date().toISOString();
+  await save('orders', todo.map((o) => ({ id: o.id, sheetSentAt: at })));
+  return todo.length;
+}
+
 export interface ScanResult { ok: boolean; text: string }
 /** Ajoute la commande du ticket scanné à la liste des livraisons du jour. */
 export async function scanDelivery(raw: string): Promise<ScanResult> {
@@ -83,7 +106,9 @@ export async function scanDelivery(raw: string): Promise<ScanResult> {
   if (o.scannedOutAt && ymdOf(o.scannedOutAt) === today) return { ok: true, text: `${o.number} déjà dans la liste (${o.name || 'client'})` };
   await save('orders', { id: o.id, scannedOutAt: new Date().toISOString(), scannedOutBy: currentUser()?.fullName });
   await audit('Livraison scannée', `${o.number} · ${o.name || ''}`);
-  return { ok: true, text: `${o.number} ajoutée aux livraisons du jour : ${o.name || 'client'}` };
+  let sheet = '';
+  if (sheetUrl()) { try { await sendToSheet([get<Order>('orders', o.id)!]); sheet = ' (+ cahier)'; } catch { sheet = ' (cahier : pas envoyée, réessayez plus tard)'; } }
+  return { ok: true, text: `${o.number} ajoutée aux livraisons du jour : ${o.name || 'client'}${sheet}` };
 }
 
 const SCAN_INPUT = 'delivery-scan-input';
@@ -143,6 +168,12 @@ export function ScanTab() {
   const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const today = todayYmdLocal();
+  const can = useCan();
+  useTable('settings');
+  const url = sheetUrl();
+  const [cfg, setCfg] = useState(false);
+  const [urlDraft, setUrlDraft] = useState('');
+  const [sending, setSending] = useState(false);
 
   const rows = useMemo(() => orders.filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day)
     .sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)), [orders, day]);
@@ -175,6 +206,19 @@ export function ScanTab() {
             <Button variant="ghost" icon="download" disabled={!rows.length} onClick={() => exportTables(`Livraisons ${day}.xlsx`, [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }])}>Exporter Excel</Button>
           </div>
         </div>
+        {(url || can('users.manage')) && (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="small">{url ? <>Cahier de livraison Google Sheets : <strong>relié</strong>, chaque scan y ajoute une ligne.</> : <>Cahier de livraison Google Sheets : <strong>pas encore relié</strong>.</>}</span>
+            {url && rows.some((o) => !o.sheetSentAt) && <Button variant="quiet" className="btn-sm" busy={sending} onClick={async () => { setSending(true); try { const n = await sendToSheet(rows); toast(`${n} ligne(s) envoyée(s) au cahier`); } catch (e: any) { toast(`Cahier : ${e.message}`, 'error'); } setSending(false); }}>Envoyer au cahier ({rows.filter((o) => !o.sheetSentAt).length})</Button>}
+            {can('users.manage') && <Button variant="quiet" className="btn-sm" onClick={() => { setUrlDraft(url); setCfg(!cfg); }}>{url ? 'Changer le lien' : 'Relier le cahier'}</Button>}
+          </div>
+        )}
+        {cfg && (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 320px', margin: 0 }}><input aria-label="Lien du cahier" placeholder="https://script.google.com/macros/s/…/exec" value={urlDraft} onChange={(e) => setUrlDraft(e.target.value)} /></div>
+            <Button onClick={async () => { const u = urlDraft.trim(); if (u && !/^https:\/\/script\.google\.com\//.test(u)) { toast('Le lien doit commencer par https://script.google.com/', 'error'); return; } await save('settings', { id: 'company', deliverySheetUrl: u }); await audit('Cahier de livraison relié', u ? 'lien enregistré' : 'lien retiré'); toast(u ? 'Cahier relié' : 'Cahier détaché'); setCfg(false); }}>Enregistrer</Button>
+          </div>
+        )}
         <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, depuis n’importe quelle page de l’application : la commande s’ajoute toute seule à la liste du jour.</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <div className="field" style={{ flex: '1 1 260px', margin: 0 }}>
