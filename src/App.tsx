@@ -32,7 +32,7 @@ import { ReceptionsPage } from './pages/Receptions';
 import { ImportExportPage } from './pages/ImportExport';
 import { OrdersPage } from './pages/Orders';
 import { DeliveriesPage } from './pages/Deliveries';
-import { useDeliveryScanner } from './pages/DeliveryScan';
+import { useDeliveryScanner, useSheetMirror } from './pages/DeliveryScan';
 import { CustomersPage } from './pages/Customers';
 import { PosPage } from './pages/Pos';
 import { BoostsPage } from './pages/Boosts';
@@ -175,6 +175,7 @@ function Shell() {
   usePrintJobWatcher();
   const can = useCan();
   useDeliveryScanner(can('deliveries.manage'));
+  useSheetMirror(can('deliveries.manage'));
   const company = useCompany();
   const route = useRoute();
   const [open, setOpen] = useState(false);

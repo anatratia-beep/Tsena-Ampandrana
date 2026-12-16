@@ -26,6 +26,8 @@ export interface Company extends BaseRecord {
   boostDeadlines?: Record<string, string>;
   /** Jour fermé (dimanche) : le compte boost se fait le jour ouvert suivant, avant cette heure. */
   boostClosedNext?: string;
+  /** Lien de l'Apps Script du cahier de livraison (Google Sheets) : copie à jour de « Scan du jour », un onglet par jour. */
+  deliverySheetUrl?: string;
 }
 
 export const DEFAULT_COMPANY: Company = {
