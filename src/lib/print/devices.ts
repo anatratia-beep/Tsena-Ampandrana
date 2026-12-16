@@ -2,6 +2,7 @@
 // du système (tous les appareils) et image à partager (WhatsApp, enregistrer…).
 import { layout, logoFor, type Paper, type PrintDoc, type Row } from './doc';
 import { qrMatrix, qrSvg } from '../qr';
+import { code128, code128Svg } from '../barcode';
 import { CAT_NOTIFY, CAT_SERVICE, CAT_WRITE, canvasRows } from './cat';
 import { LUCK_NOTIFY, LUCK_SERVICE, LUCK_WRITE } from './labels';
 
@@ -422,6 +423,7 @@ export function docHtml(doc: PrintDoc, paper: Paper, logo?: string | null): stri
     if (r.logo) { const src = logoFor(r, logo); return src ? `<div class="tk-logo"><img src="${src}" alt=""></div>` : ''; }
     if (r.cut) return '<div class="tk-cut"></div>';
     if (r.qr) return `<div class="tk-qr">${qrSvg(r.qr, 2)}</div>`;
+    if (r.bar) return `<div class="tk-bar">${code128Svg(r.bar, 2, 50)}</div>`;
     const cls = [r.bold && 'b', r.big && 'big', r.tall && 'tall'].filter(Boolean).join(' ');
     return `<div class="tk-row ${cls}">${esc(r.s) || '&nbsp;'}</div>`;
   }).join('') + '<div class="tk-bottom" aria-hidden="true"></div>';
@@ -431,7 +433,7 @@ export function docHtml(doc: PrintDoc, paper: Paper, logo?: string | null): stri
 export function systemPrint(doc: PrintDoc, paper: Paper, logo?: string | null, copies = 1): Promise<void> {
   return new Promise((resolve) => {
     const lay = layout(doc, paper === '58' ? 32 : 48);
-    const rows = lay.length + lay.filter((r) => r.qr).length * 7 + lay.filter((r) => r.logo).length * 6; // logo ≈ 7 lignes de haut
+    const rows = lay.length + lay.filter((r) => r.qr || r.bar).length * 7 + lay.filter((r) => r.logo).length * 6; // logo ≈ 7 lignes de haut
     const area = document.createElement('div');
     area.className = `print-area ticket paper-${paper}`;
     const one = `<div class="tk-page">${docHtml(doc, paper, logo)}</div>`;
@@ -494,7 +496,7 @@ export async function docCanvas(doc: PrintDoc, paper: Paper, logo?: string | nul
   const qrPx = 3;
   const qrH = (r: Row) => (qrMatrix(r.qr!).length + 8) * qrPx;
   const bottom = o.bottom ?? 80; // 2 cm d'espace blanc en bas, comme sur le papier
-  const height = pad * 2 + bottom + rows.reduce((h, r) => h + (r.qr ? qrH(r) : r.logo ? (imgOf(r) ? hOf(imgOf(r)) + 10 : 0) : r.cut ? 30 : r.big || r.tall ? lineH * 2 : lineH), 0);
+  const height = pad * 2 + bottom + rows.reduce((h, r) => h + (r.bar ? 70 : r.qr ? qrH(r) : r.logo ? (imgOf(r) ? hOf(imgOf(r)) + 10 : 0) : r.cut ? 30 : r.big || r.tall ? lineH * 2 : lineH), 0);
   const canvas = document.createElement('canvas');
   canvas.width = width * scale; canvas.height = height * scale;
   const ctx = canvas.getContext('2d')!;
@@ -512,6 +514,11 @@ export async function docCanvas(doc: PrintDoc, paper: Paper, logo?: string | nul
       const m = qrMatrix(r.qr), s = (m.length + 8) * qrPx, x0 = (width - s) / 2;
       m.forEach((row, yy) => row.forEach((on, xx) => { if (on) ctx.fillRect(x0 + (xx + 4) * qrPx, y + (yy + 4) * qrPx, qrPx, qrPx); }));
       y += s; continue;
+    }
+    if (r.bar) {
+      const m = code128(r.bar), mw = Math.max(1, Math.floor((width - pad * 2) / m.length)), x0 = (width - m.length * mw) / 2;
+      m.forEach((on, i) => { if (on) ctx.fillRect(x0 + i * mw, y + 10, mw, 50); });
+      y += 70; continue;
     }
     if (r.cut) { ctx.setLineDash([6, 6]); ctx.strokeStyle = '#999'; ctx.beginPath(); ctx.moveTo(pad, y + 15); ctx.lineTo(width - pad, y + 15); ctx.stroke(); ctx.setLineDash([]); y += 30; continue; }
     const size = r.big ? font * 2 : font;

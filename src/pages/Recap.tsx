@@ -283,14 +283,14 @@ function SynthesisCard({ date }: { date: string }) {
 }
 
 /** Livreurs en lignes : colis, total des commandes emportées, frais, frais en espèces, frais par MVola, retours, et la ligne TOTAL. */
-export function FeeBoard({ s }: { s: ReturnType<typeof daySynthesis> }) {
+export function FeeBoard({ s, compact }: { s: ReturnType<typeof daySynthesis>; compact?: boolean }) {
   // Total frais = espèces + MVola / Orange Money (sans les refus ni les frais payés en espèces au magasin), aussi pour un livreur dont les frais vont dans sa caisse frais (ex. Toky).
   const rows = [...s.couriers.map((c) => ({ key: c.id, name: c.name, count: c.count, value: c.sans, fees: c.feesCash + c.feesMvola, cash: c.feesCash, mvola: c.feesMvola, fund: c.feesFund, returns: c.returns })),
     { key: '_total', name: 'TOTAL', count: s.deliv.count, value: s.deliv.sans, fees: s.feesCash + s.feesMvola, cash: s.feesCash, mvola: s.feesMvola, fund: 0, returns: s.deliv.returns }];
   const withFund = s.feesFund > 0;
   return (
-    <div className="card-pad">
-      <div className="table-wrap fee-board"><table className="table">
+    <div className={compact ? '' : 'card-pad'}>
+      <div className={`table-wrap fee-board${compact ? ' fee-board-sm' : ''}`}><table className="table">
         <thead><tr><th>Livreur</th><th className="t-num">Colis</th><th className="t-num">Total commandes<div className="fee-sub">emportées, sans frais</div></th><th className="t-num">Total frais</th>
           <th className="t-num">Frais en espèces<div className="fee-sub">gardés par le livreur</div></th>
           <th className="t-num">Frais MVola / Orange Money<div className="fee-sub">payés par la caisse</div></th><th className="t-num">Retours</th></tr></thead>
@@ -300,7 +300,7 @@ export function FeeBoard({ s }: { s: ReturnType<typeof daySynthesis> }) {
             <td className="t-num num">{fmtAr(r.cash)}</td><td className="t-num num fee-mvola">{fmtAr(r.mvola)}</td><td className="t-num num">{r.returns}</td></tr>)}
         </tbody>
       </table></div>
-      <p className="small muted" style={{ marginTop: 8 }}>Espèces : frais encaissés par le livreur auprès du client, il les garde. MVola / Orange Money : frais payés à la boutique par Mobile Money, c’est la caisse qui les paie au livreur (sortie de caisse).{withFund ? ' « → caisse frais » : ce livreur ne garde pas ses frais, ils vont en entier dans sa caisse frais (Livraisons → Caisse frais).' : ''}</p>
+      {!compact && <p className="small muted" style={{ marginTop: 8 }}>Espèces : frais encaissés par le livreur auprès du client, il les garde. MVola / Orange Money : frais payés à la boutique par Mobile Money, c’est la caisse qui les paie au livreur (sortie de caisse).{withFund ? ' « → caisse frais » : ce livreur ne garde pas ses frais, ils vont en entier dans sa caisse frais (Livraisons → Caisse frais).' : ''}</p>}
     </div>
   );
 }

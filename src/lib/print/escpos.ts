@@ -152,6 +152,11 @@ export async function encodeDoc(doc: PrintDoc, o: EncodeOpts): Promise<Uint8Arra
       one.push(ESC, 0x61, 0);
       continue;
     }
+    if (r.bar) {
+      const data = [...new TextEncoder().encode('{B' + r.bar)];
+      one.push(ESC, 0x61, 1, GS, 0x68, 80, GS, 0x77, 2, GS, 0x48, 0, GS, 0x6b, 73, data.length, ...data, 0x0a, ESC, 0x61, 0);
+      continue;
+    }
     // Entre deux documents joints : même espace blanc qu'en fin de ticket, puis coupe.
     if (r.cut) { one.push(...feed); if (o.cut) one.push(GS, 0x56, 0x42, 0x00); continue; }
     if (!!r.bold !== bold) { bold = !!r.bold; one.push(ESC, 0x45, bold ? 1 : 0); }

@@ -81,7 +81,8 @@ function orderLines(o: Order) {
   return { sans: spread(sansLines), avec: spread(avecLines), pending: !closed && o.status !== 'cancelled' };
 }
 
-export function daySynthesis(date: string): Synthesis {
+/** `only` : seulement ces commandes (ex. livraisons scannées), quel que soit leur jour de sortie. */
+export function daySynthesis(date: string, only?: Set<string>): Synthesis {
   const s: Synthesis = {
     date, walk: { count: 0, sans: 0, avec: 0 }, internal: { count: 0, amount: 0 }, deliv: { count: 0, sans: 0, avec: 0, pending: 0, returns: 0 }, pickup: { count: 0, sans: 0, avec: 0 },
     total: { sans: 0, avec: 0, diff: 0 }, couriers: [], categories: [], fees: 0, feesCash: 0, feesMvola: 0, feesFund: 0, corrected: false,
@@ -96,7 +97,7 @@ export function daySynthesis(date: string): Synthesis {
   for (const o of all<Order>('orders')) {
     const walk = isWalkIn(o);
     const day = walk ? dayOf(o.createdAt) : o.dispatchedAt ? dayOf(o.dispatchedAt) : '';
-    if (day !== date) continue;
+    if (only ? !only.has(o.id) : day !== date) continue;
     if (walk && o.status === 'cancelled') continue;
     const x = orderLines(o);
     const sans = x.sans.reduce((t, l) => t + l.value, 0);
