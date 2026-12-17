@@ -127,6 +127,7 @@ export async function scanDelivery(raw: string): Promise<ScanResult> {
 }
 
 const SCAN_INPUT = 'delivery-scan-input';
+const TEXT_INPUTS = new Set(['text', 'search', 'number', 'tel', 'email', 'password', 'url']);
 /**
  * Lecteur de code-barres USB = clavier très rapide. Écouté dans toute l'application (pas besoin d'ouvrir une page ni de
  * cliquer dans une case) : un ticket livraison scanné s'ajoute tout seul aux « Livraisons scannées » du jour.
@@ -141,7 +142,11 @@ export function useDeliveryScanner(enabled: boolean) {
       const v = buf; buf = ''; fast = 0; show('');
       if (!v.trim()) return;
       // Hors de la case de scan : seulement un vrai numéro de commande (pas une frappe au clavier ordinaire).
-      if (!manual && !findScannedOrder(v, all<Order>('orders'))) return;
+      if (!manual && !findScannedOrder(v, all<Order>('orders'))) {
+        // Un vrai code de ticket (C-xxxx) qu'on ne retrouve pas : on le dit, au lieu de ne rien afficher.
+        if (/^[A-Z]{1,3}-[A-Z0-9]{3,}$/i.test(v.trim())) { const r = { ok: false, text: `Code inconnu : ${v.trim()}` }; window.dispatchEvent(new CustomEvent('tsena:scan', { detail: r })); toast(r.text, 'error'); }
+        return;
+      }
       const r = await scanDelivery(v);
       window.dispatchEvent(new CustomEvent('tsena:scan', { detail: r }));
       toast(r.text, r.ok ? 'ok' : 'error');
@@ -149,7 +154,9 @@ export function useDeliveryScanner(enabled: boolean) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const mine = !!t && t.id === SCAN_INPUT;
-      if (!mine && t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      // On laisse tranquille seulement les cases où l'on écrit du texte (caisse, recherche…). Une case date, une liste,
+      // un bouton ou une case à cocher sélectionnés n'empêchent plus le scan.
+      if (!mine && t && (t.tagName === 'TEXTAREA' || t.isContentEditable || (t.tagName === 'INPUT' && TEXT_INPUTS.has(((t as HTMLInputElement).type || 'text').toLowerCase())))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const now = Date.now();
       if (e.key === 'Enter' || (e.key === 'Tab' && buf)) {
