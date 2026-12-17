@@ -189,7 +189,7 @@ function useSerialScanner(enabled: boolean) {
     const api = serialApi();
     if (!enabled || !api) return;
     api.getPorts().then((ps: any[]) => {
-      const p = ps.find(isScanner) || (ps.length === 1 && !savedId() ? ps[0] : null);
+      const p = ps.find(isScanner); // jamais un autre port (ex. imprimante) : seulement le lecteur choisi ici
       if (p) { rememberScanner(p); void readSerial(p); }
     }).catch(() => {});
     const onConnect = (e: any) => { const p = e.port || e.target; if (isScanner(p)) { rememberScanner(p); void readSerial(p); } };
