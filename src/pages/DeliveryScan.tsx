@@ -169,18 +169,31 @@ async function readSerial(port: any) {
   } finally { serialBusy = false; }
 }
 /** Bouton « Connecter le lecteur » : Chrome demande une seule fois quel appareil utiliser, ensuite c'est automatique. */
+// Le lecteur choisi est mémorisé (fabricant + modèle USB) : une imprimante ou un autre appareil USB branché à côté
+// n'est jamais pris pour le lecteur.
+const SCANNER_KEY = 'tsena.scanner.port';
+let scannerPort: any = null;
+const portId = (p: any) => { try { const i = p?.getInfo?.() || {}; return i.usbVendorId != null ? `${i.usbVendorId}:${i.usbProductId}` : ''; } catch { return ''; } };
+const savedId = () => { try { return localStorage.getItem(SCANNER_KEY) || ''; } catch { return ''; } };
+const isScanner = (p: any) => !!p && (p === scannerPort || (!!savedId() && portId(p) === savedId()));
+function rememberScanner(p: any) { scannerPort = p; const id = portId(p); if (id) { try { localStorage.setItem(SCANNER_KEY, id); } catch { /* */ } } }
 export async function connectSerialScanner() {
   const api = serialApi(); if (!api) return;
   const port = await api.requestPort();
+  if (scannerPort && scannerPort !== port) { try { await scannerPort.close(); } catch { /* */ } }
+  rememberScanner(port);
   await readSerial(port);
 }
 function useSerialScanner(enabled: boolean) {
   useEffect(() => {
     const api = serialApi();
     if (!enabled || !api) return;
-    api.getPorts().then((ps: any[]) => { if (ps[0]) void readSerial(ps[0]); }).catch(() => {});
-    const onConnect = (e: any) => void readSerial(e.port || e.target);
-    const onDisconnect = () => setSerial('off');
+    api.getPorts().then((ps: any[]) => {
+      const p = ps.find(isScanner) || (ps.length === 1 && !savedId() ? ps[0] : null);
+      if (p) { rememberScanner(p); void readSerial(p); }
+    }).catch(() => {});
+    const onConnect = (e: any) => { const p = e.port || e.target; if (isScanner(p)) { rememberScanner(p); void readSerial(p); } };
+    const onDisconnect = (e: any) => { const p = e.port || e.target; if (isScanner(p)) setSerial('off'); };
     api.addEventListener('connect', onConnect); api.addEventListener('disconnect', onDisconnect);
     return () => { api.removeEventListener('connect', onConnect); api.removeEventListener('disconnect', onDisconnect); };
   }, [enabled]);
