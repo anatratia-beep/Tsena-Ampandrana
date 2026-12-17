@@ -126,6 +126,66 @@ export async function scanDelivery(raw: string): Promise<ScanResult> {
   return { ok: true, text: `${o.number} ajoutée aux livraisons du jour : ${o.name || 'client'}` };
 }
 
+
+// ---------- Lecteur en mode « USB Virtual COM Port » (Web Serial, Chrome sur ordinateur) ----------
+// Dans ce mode le lecteur n'écrit plus dans la fenêtre au premier plan : c'est TSENA qui reçoit le code,
+// même quand on travaille dans une autre fenêtre (Excel, mail…), tant que TSENA reste ouvert dans Chrome.
+export type SerialState = 'none' | 'off' | 'on' | 'err';
+const serialApi = (): any => (typeof navigator !== 'undefined' ? (navigator as any).serial : undefined);
+let serialState: SerialState = serialApi() ? 'off' : 'none';
+let serialBusy = false;
+const setSerial = (st: SerialState) => { serialState = st; window.dispatchEvent(new CustomEvent('tsena:serial', { detail: st })); };
+export const getSerialState = () => serialState;
+async function onSerialCode(code: string) {
+  const r = await scanDelivery(code);
+  window.dispatchEvent(new CustomEvent('tsena:scan', { detail: r }));
+  toast(r.text, r.ok ? 'ok' : 'error');
+}
+async function readSerial(port: any) {
+  if (serialBusy || !port) return;
+  serialBusy = true;
+  let buf = '', timer = 0;
+  const flush = () => { const v = buf.trim(); buf = ''; if (v) void onSerialCode(v); };
+  try {
+    if (!port.readable) await port.open({ baudRate: 9600 });
+    setSerial('on');
+    const dec = new TextDecoder();
+    while (port.readable) {
+      const reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i: number;
+          while ((i = buf.search(/[\r\n]/)) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) void onSerialCode(line.trim()); }
+          clearTimeout(timer); timer = window.setTimeout(flush, 200); // lecteur sans retour à la ligne
+        }
+      } finally { reader.releaseLock(); }
+    }
+    setSerial('off');
+  } catch {
+    setSerial('err');
+  } finally { serialBusy = false; }
+}
+/** Bouton « Connecter le lecteur » : Chrome demande une seule fois quel appareil utiliser, ensuite c'est automatique. */
+export async function connectSerialScanner() {
+  const api = serialApi(); if (!api) return;
+  const port = await api.requestPort();
+  await readSerial(port);
+}
+function useSerialScanner(enabled: boolean) {
+  useEffect(() => {
+    const api = serialApi();
+    if (!enabled || !api) return;
+    api.getPorts().then((ps: any[]) => { if (ps[0]) void readSerial(ps[0]); }).catch(() => {});
+    const onConnect = (e: any) => void readSerial(e.port || e.target);
+    const onDisconnect = () => setSerial('off');
+    api.addEventListener('connect', onConnect); api.addEventListener('disconnect', onDisconnect);
+    return () => { api.removeEventListener('connect', onConnect); api.removeEventListener('disconnect', onDisconnect); };
+  }, [enabled]);
+}
+
 const SCAN_INPUT = 'delivery-scan-input';
 const TEXT_INPUTS = new Set(['text', 'search', 'number', 'tel', 'email', 'password', 'url']);
 /**
@@ -134,6 +194,7 @@ const TEXT_INPUTS = new Set(['text', 'search', 'number', 'tel', 'email', 'passwo
  * Validation sur Entrée, Tab, ou après une courte pause. Ignoré quand on écrit dans une autre case (ex. caisse).
  */
 export function useDeliveryScanner(enabled: boolean) {
+  useSerialScanner(enabled);
   useEffect(() => {
     if (!enabled) return;
     let buf = '', timer = 0, lastAt = 0, fast = 0;
@@ -195,6 +256,8 @@ export function ScanTab() {
   const url = company.deliverySheetUrl?.trim() || '';
   const [cfg, setCfg] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
+  const [serial, setSerialUi] = useState<SerialState>(getSerialState());
+  useEffect(() => { const on = (e: Event) => setSerialUi((e as CustomEvent<SerialState>).detail); window.addEventListener('tsena:serial', on); return () => window.removeEventListener('tsena:serial', on); }, []);
 
   const rows = useMemo(() => orders.filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day)
     .sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)), [orders, day]);
@@ -255,6 +318,12 @@ export function ScanTab() {
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <div className="field" style={{ flex: '1 1 320px', margin: 0 }}><input aria-label="Lien du cahier" placeholder="https://script.google.com/macros/s/…/exec" value={urlDraft} onChange={(e) => setUrlDraft(e.target.value)} /></div>
             <Button onClick={async () => { const u = urlDraft.trim(); if (u && !/^https:\/\/script\.google\.com\//.test(u)) { toast('Le lien doit commencer par https://script.google.com/', 'error'); return; } await save('settings', { id: 'company', deliverySheetUrl: u }); await audit('Cahier de livraison relié', u ? 'lien enregistré' : 'lien retiré'); toast(u ? 'Cahier relié' : 'Cahier détaché'); setCfg(false); }}>Enregistrer</Button>
+          </div>
+        )}
+        {serial !== 'none' && (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="small">Lecteur en mode USB COM : {serial === 'on' ? <><strong>connecté</strong>, les scans arrivent ici même si une autre fenêtre est ouverte devant.</> : serial === 'err' ? <strong>erreur de connexion</strong> : <strong>pas connecté</strong>}</span>
+            {serial !== 'on' && <Button variant="quiet" className="btn-sm" onClick={() => connectSerialScanner().catch(() => {})}>Connecter le lecteur</Button>}
           </div>
         )}
         <p className="small muted" style={{ margin: 0 }}>Scannez le QR code ou le code-barres du ticket livraison avec le lecteur, depuis n’importe quelle page de l’application : la commande s’ajoute toute seule à la liste du jour.</p>
