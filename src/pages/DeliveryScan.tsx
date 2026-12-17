@@ -64,8 +64,9 @@ const COLS: Col<Order>[] = [
 
 type Synth = ReturnType<typeof daySynthesis>;
 type RecapRow = Synth['couriers'][number] & { fullFee?: number };
-/** Scan du jour : total frais de chaque livreur = frais de toutes ses commandes scannées, sauf les annulées
- *  (les refus et retours gardent leurs frais ici). Le Récap livraison garde son propre calcul. */
+/** Scan du jour : total frais de chaque livreur = frais de toutes ses commandes scannées, sauf les annulées.
+ *  Ne change pas quand le livreur est réglé. Frais en espèces = total frais − frais MVola / Orange Money.
+ *  Le Récap livraison garde son propre calcul. */
 export function scanFees(rows: Order[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const o of rows) {
@@ -81,7 +82,7 @@ const RECAP_COLS: Col<RecapRow>[] = [
   { key: 'n', label: 'Colis', value: (r) => r.count, num: true },
   { key: 'value', label: 'Total commandes (sans frais)', value: (r) => r.sans, money: true, width: 22 },
   { key: 'fee', label: 'Total frais', value: (r) => r.fullFee ?? r.feesCash + r.feesMvola, money: true },
-  { key: 'cash', label: 'Frais en espèces (gardés par le livreur)', value: (r) => r.feesCash, money: true, width: 22 },
+  { key: 'cash', label: 'Frais en espèces (gardés par le livreur)', value: (r) => (r.fullFee != null ? Math.max(0, r.fullFee - r.feesMvola) : r.feesCash), money: true, width: 22 },
   { key: 'mvola', label: 'Frais MVola / Orange Money (payés par la caisse)', value: (r) => r.feesMvola, money: true, width: 26 },
   { key: 'ret', label: 'Retours', value: (r) => r.returns, num: true },
 ];

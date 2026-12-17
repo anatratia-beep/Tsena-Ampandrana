@@ -287,7 +287,7 @@ export function FeeBoard({ s, compact, fees }: { s: ReturnType<typeof daySynthes
   // Total frais = espèces + MVola / Orange Money (sans les refus ni les frais payés en espèces au magasin), aussi pour un livreur dont les frais vont dans sa caisse frais (ex. Toky).
   const rows = [...s.couriers.map((c) => ({ key: c.id, name: c.name, count: c.count, value: c.sans, fees: c.feesCash + c.feesMvola, cash: c.feesCash, mvola: c.feesMvola, fund: c.feesFund, returns: c.returns })),
     { key: '_total', name: 'TOTAL', count: s.deliv.count, value: s.deliv.sans, fees: s.feesCash + s.feesMvola, cash: s.feesCash, mvola: s.feesMvola, fund: 0, returns: s.deliv.returns }]
-    .map((r) => (fees ? { ...r, fees: fees.get(r.key) || 0 } : r));
+    .map((r) => { if (!fees) return r; const f = fees.get(r.key) || 0; return { ...r, fees: f, cash: Math.max(0, f - r.mvola) }; });
   const withFund = s.feesFund > 0;
   return (
     <div className={compact ? '' : 'card-pad'}>
