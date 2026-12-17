@@ -63,18 +63,29 @@ const COLS: Col<Order>[] = [
 ];
 
 type Synth = ReturnType<typeof daySynthesis>;
-type RecapRow = Synth['couriers'][number];
+type RecapRow = Synth['couriers'][number] & { fullFee?: number };
+/** Scan du jour : total frais de chaque livreur = frais de toutes ses commandes scannées, sauf les annulées
+ *  (les refus et retours gardent leurs frais ici). Le Récap livraison garde son propre calcul. */
+export function scanFees(rows: Order[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const o of rows) {
+    if (o.status === 'cancelled') continue;
+    const id = o.courierId || '';
+    m.set(id, (m.get(id) || 0) + fee(o)); m.set('_total', (m.get('_total') || 0) + fee(o));
+  }
+  return m;
+}
 /** Mêmes colonnes que « Récap livraison » (pour l'export Excel). */
 const RECAP_COLS: Col<RecapRow>[] = [
   { key: 'name', label: 'Livreur', value: (r) => r.name, width: 18 },
   { key: 'n', label: 'Colis', value: (r) => r.count, num: true },
   { key: 'value', label: 'Total commandes (sans frais)', value: (r) => r.sans, money: true, width: 22 },
-  { key: 'fee', label: 'Total frais', value: (r) => r.feesCash + r.feesMvola, money: true },
+  { key: 'fee', label: 'Total frais', value: (r) => r.fullFee ?? r.feesCash + r.feesMvola, money: true },
   { key: 'cash', label: 'Frais en espèces (gardés par le livreur)', value: (r) => r.feesCash, money: true, width: 22 },
   { key: 'mvola', label: 'Frais MVola / Orange Money (payés par la caisse)', value: (r) => r.feesMvola, money: true, width: 26 },
   { key: 'ret', label: 'Retours', value: (r) => r.returns, num: true },
 ];
-const recapRows = (s: Synth): RecapRow[] => [...s.couriers, { ...s.couriers[0], id: '_t', name: 'TOTAL', count: s.deliv.count, sans: s.deliv.sans, feesCash: s.feesCash, feesMvola: s.feesMvola, returns: s.deliv.returns }];
+const recapRows = (s: Synth, rows: Order[]): RecapRow[] => { const f = scanFees(rows); return [...s.couriers.map((c) => ({ ...c, fullFee: f.get(c.id) || 0 })), { ...s.couriers[0], id: '_t', name: 'TOTAL', count: s.deliv.count, sans: s.deliv.sans, feesCash: s.feesCash, feesMvola: s.feesMvola, returns: s.deliv.returns, fullFee: f.get('_total') || 0 }]; };
 
 // ---------- Cahier de livraison (Google Sheets) : copie exacte de la liste du jour ----------
 const sheetUrl = () => ({ ...DEFAULT_COMPANY, ...(get<Company>('settings', 'company') ?? {}) }).deliverySheetUrl?.trim() || '';
@@ -88,7 +99,7 @@ export function sheetTable(day: string): (string | number)[][] {
   out.push(COLS.map(() => ''));
   const s = daySynthesis(day, new Set(rows.map((o) => o.id)));
   out.push(RECAP_COLS.map((c) => c.label + (c.money ? ' (Ar)' : '')).concat(Array(Math.max(0, COLS.length - RECAP_COLS.length)).fill('')));
-  for (const r of (rows.length ? recapRows(s) : [])) out.push(RECAP_COLS.map((c) => c.value(r)).concat(Array(Math.max(0, COLS.length - RECAP_COLS.length)).fill('')));
+  for (const r of (rows.length ? recapRows(s, rows) : [])) out.push(RECAP_COLS.map((c) => c.value(r)).concat(Array(Math.max(0, COLS.length - RECAP_COLS.length)).fill('')));
   return out;
 }
 /** Remplace l'onglet du jour dans le cahier par la liste à jour. */
@@ -290,7 +301,7 @@ export function ScanTab() {
   };
 
   const synth = useMemo(() => daySynthesis(day, new Set(rows.map((o) => o.id))), [rows, day]);
-  const sheets = () => [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth) }];
+  const sheets = () => [{ name: 'Livraisons', cols: COLS, rows: [...rows].reverse() }, { name: 'Récap livreurs', cols: RECAP_COLS, rows: recapRows(synth, rows) }];
   // Envoi par mail : fenêtre « Partager » de l'appareil (Mail, Gmail…) avec le fichier joint ;
   // sinon le fichier est téléchargé et un e-mail s'ouvre, il reste à joindre le fichier.
   const share = async () => {
@@ -349,7 +360,7 @@ export function ScanTab() {
         </div>
         {last && <div className={`notice ${last.ok ? 'notice-ok' : 'notice-danger'}`}><span>{last.text}</span></div>}
       </div>
-      {rows.length > 0 && <div className="card-pad" style={{ paddingTop: 0 }}><FeeBoard compact s={synth} /></div>}
+      {rows.length > 0 && <div className="card-pad" style={{ paddingTop: 0 }}><FeeBoard compact s={synth} fees={scanFees(rows)} /></div>}
       {!rows.length ? <p className="card-pad small muted">Aucune livraison scannée {day === today ? "aujourd'hui" : 'ce jour-là'}.</p> : (
         <div className="table-wrap">
           <table className="table table-report">
