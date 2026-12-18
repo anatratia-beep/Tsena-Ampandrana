@@ -12,7 +12,7 @@ import {
   type Courier, type Customer, type Order, type OrderLine, type OrderStatus, type PayMethod, type Payment, type Zone, orderText, customerText, findCustomerBy,
 } from '../lib/orders';
 import { useCompany } from '../lib/settings';
-import { canSwapLine, relinkNoPageLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidOrder } from '../lib/corrections';
+import { canSwapLine, relinkNoPageLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidCancelsMoney, voidOrder } from '../lib/corrections';
 import { approveRectify, canApproveRectify, cancelledBy, isSuper, planRectify, rectifyCancellation, rectifyRight, rectifySaleDay, rejectRectify, requestRectify, type RectifyDates } from '../lib/rectify';
 import { closedBy } from '../lib/closed';
 import { manualMethods } from '../ui/payments';
@@ -1240,8 +1240,9 @@ export function VoidModal({ order: o, onClose }: { order: Order; onClose: () => 
         <p>Correction d’une erreur : la vente disparaît du chiffre d’affaires de son jour et <strong>{pcs} pièce(s) reviennent exactement en stock</strong>. Tout est noté dans l’historique (qui, quand, pourquoi) et signalé au gérant.</p>
         <SelectField label="Motif" value={reason} onChange={setReason} options={['Erreur de saisie', 'Vente en double', 'Client a rendu les articles', 'Mauvais article', 'Autre'].map((r) => ({ value: r, label: r }))} />
         {reason === 'Autre' && <TextField label="Précisez" value={other} onChange={setOther} required />}
-        {suggested > 0 && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} /> L’argent reçu ({fmtAr(suggested)}) est rendu au client / sort de la caisse</label>}
-        {refund && <div className="grid-2"><TextField label="Montant rendu (Ar)" value={amount} onChange={setAmount} inputMode="numeric" /><SelectField label="Moyen" value={method} onChange={(v) => setMethod(v as PayMethod)} options={manualMethods(method).map(([value, label]) => ({ value, label }))} /></div>}
+        {suggested > 0 && voidCancelsMoney(o, why) && <p className="notice notice-ok small" style={{ margin: 0 }}>L’argent de cette vente ({fmtAr(suggested)}) est remis à <strong>0 Ar</strong> le jour de la vente : il ne compte plus dans le versement ni la caisse.</p>}
+        {suggested > 0 && !voidCancelsMoney(o, why) && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} /> L’argent reçu ({fmtAr(suggested)}) est rendu au client / sort de la caisse</label>}
+        {refund && !voidCancelsMoney(o, why) && <div className="grid-2"><TextField label="Montant rendu (Ar)" value={amount} onChange={setAmount} inputMode="numeric" /><SelectField label="Moyen" value={method} onChange={(v) => setMethod(v as PayMethod)} options={manualMethods(method).map(([value, label]) => ({ value, label }))} /></div>}
       </div>}
       onConfirm={async () => { if (!why) throw new Error('Indiquez le motif.'); await voidOrder(o, why, refund ? { amount: parseAr(amount) || 0, method } : undefined); toast(`${o.number} annulée : stock remis`); }} />
   );
