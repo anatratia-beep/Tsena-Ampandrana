@@ -283,10 +283,11 @@ function SynthesisCard({ date }: { date: string }) {
 }
 
 /** Livreurs en lignes : colis, total des commandes emportées, frais, frais en espèces, frais par MVola, retours, et la ligne TOTAL. */
-export function FeeBoard({ s, compact }: { s: ReturnType<typeof daySynthesis>; compact?: boolean }) {
+export function FeeBoard({ s, compact, fees }: { s: ReturnType<typeof daySynthesis>; compact?: boolean; fees?: Map<string, number> }) {
   // Total frais = espèces + MVola / Orange Money (sans les refus ni les frais payés en espèces au magasin), aussi pour un livreur dont les frais vont dans sa caisse frais (ex. Toky).
   const rows = [...s.couriers.map((c) => ({ key: c.id, name: c.name, count: c.count, value: c.sans, fees: c.feesCash + c.feesMvola, cash: c.feesCash, mvola: c.feesMvola, fund: c.feesFund, returns: c.returns })),
-    { key: '_total', name: 'TOTAL', count: s.deliv.count, value: s.deliv.sans, fees: s.feesCash + s.feesMvola, cash: s.feesCash, mvola: s.feesMvola, fund: 0, returns: s.deliv.returns }];
+    { key: '_total', name: 'TOTAL', count: s.deliv.count, value: s.deliv.sans, fees: s.feesCash + s.feesMvola, cash: s.feesCash, mvola: s.feesMvola, fund: 0, returns: s.deliv.returns }]
+    .map((r) => { if (!fees) return r; const f = fees.get(r.key) || 0; return { ...r, fees: f, cash: Math.max(0, f - r.mvola) }; });
   const withFund = s.feesFund > 0;
   return (
     <div className={compact ? '' : 'card-pad'}>
