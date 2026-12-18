@@ -12,7 +12,7 @@ import {
   type Courier, type Customer, type Order, type OrderLine, type OrderStatus, type PayMethod, type Payment, type Zone, orderText, customerText, findCustomerBy,
 } from '../lib/orders';
 import { useCompany } from '../lib/settings';
-import { canSwapLine, relinkNoPageLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidCancelsMoney, voidOrder } from '../lib/corrections';
+import { canSwapLine, relinkNoPageLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidCancelsMoney, voidOrder, canZeroVoided, zeroVoidedWalkIn } from '../lib/corrections';
 import { approveRectify, canApproveRectify, cancelledBy, isSuper, planRectify, rectifyCancellation, rectifyRight, rectifySaleDay, rejectRectify, requestRectify, type RectifyDates } from '../lib/rectify';
 import { closedBy } from '../lib/closed';
 import { manualMethods } from '../ui/payments';
@@ -684,6 +684,7 @@ function OrderDetail({ id }: { id: string }) {
           {closed && !can('records.correct') && <span className="small muted">Erreur sur cette vente ? Le gérant ou le super-admin peut la corriger ou l’annuler.</span>}
           {canMoveValidation(o) && <Button variant="ghost" icon="clock" onClick={() => setModal('moveDay')}>Modifier la date de validation</Button>}
           {canEditPayDate() && paidList.length > 0 && <Button variant="ghost" onClick={() => (paidList.length === 1 ? setUnpaidPay(paidList[0]) : setUnpaidPick(true))}>Impayé (argent pas reçu)</Button>}
+          {canZeroVoided(o) && can('records.correct') && <Button variant="ghost" icon="refresh" onClick={act(async () => { await zeroVoidedWalkIn(o); }, 'Argent de la vente remis à 0 Ar')}>Vente en double : remettre l’argent à 0 Ar</Button>}
           {o.status === 'cancelled' && !o.rectifyRequest && (() => { const r = rectifyRight(o); return r.mode !== 'none'
             ? <Button variant="ghost" icon="refresh" onClick={() => setModal('rectify')}>Rectifier une annulation</Button>
             : r.why && o.kind !== 'exchange' ? <span className="small muted">{r.why}</span> : null; })()}

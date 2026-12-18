@@ -68,6 +68,23 @@ export async function voidOrder(o: Order, reason: string, refund?: { amount: num
   });
   await audit('Vente annulée', `${o.number} — ${reason} : ${pcs} pièce(s) remises en stock${pays.length ? (undo ? `, argent de la vente remis à 0 (${back.toLocaleString('fr-FR')} Ar)` : `, ${back.toLocaleString('fr-FR')} Ar rendus au client`) : ''}`, 'orders', o.id);
 }
+/** Vente sur place déjà annulée (avant la remise à 0 automatique) dont l'argent compte encore. */
+const isUndo = (p: Payment) => p.amount < 0 && (p.note || '').startsWith('Annulation');
+export const canZeroVoided = (o: Order) => isWalkIn(o) && o.status === 'cancelled'
+  && (o.payments || []).some((p) => p.amount > 0 && !(o.payments || []).some((q) => q.amount === -p.amount && q.at === p.at && q.method === p.method && isUndo(q)));
+/** Remet à 0 Ar l'argent d'une vente sur place annulée : l'« argent rendu » du jour de l'annulation est retiré et
+ *  chaque paiement est annulé à son propre moment (même moyen, même jour), comme une vente en double. */
+export async function zeroVoidedWalkIn(o: Order) {
+  if (!canZeroVoided(o)) throw new Error('Rien à remettre à 0 sur cette vente.');
+  assertOpenAt(dayIso(o), 'Correction');
+  await pointBefore(`remise à 0 de ${o.number}`);
+  const u = currentUser();
+  const pos = (o.payments || []).filter((p) => p.amount > 0);
+  const total = pos.reduce((t, p) => t + p.amount, 0);
+  const payments = [...pos, ...pos.map((p) => ({ ...p, id: newId(), amount: -p.amount, note: `Annulation ${o.number} (remise à 0)`, userName: u?.fullName }))];
+  await save('orders', { id: o.id, payments, events: [...(o.events || []), { at: bizNow(), text: `Argent de la vente remis à 0 (${total.toLocaleString('fr-FR')} Ar)`, user: u?.fullName }] });
+  await audit('Vente annulée remise à 0', `${o.number} : ${total.toLocaleString('fr-FR')} Ar ne comptent plus (vente en double)`, 'orders', o.id);
+}
 export const refundSuggested = (o: Order) => Math.max(0, isWalkIn(o) ? shopPaid(o) : paid(o));
 
 /**
