@@ -45,6 +45,8 @@ const dayIso = (o: Order) => (isWalkIn(o) ? o.createdAt : o.dispatchedAt || o.cr
  * Annule une vente ou une commande, quel que soit son état (même terminée) : stock remis exactement, et, si demandé,
  * l'argent reçu est rendu (paiement négatif, même moyen). Refusé si la semaine de la vente est déjà versée au patron.
  */
+/** Vente sur place saisie par erreur (en double, erreur de saisie) : l'argent n'a jamais été reçu deux fois. */
+export const voidCancelsMoney = (o: Order, reason: string) => isWalkIn(o) && (reason === 'Vente en double' || reason === 'Erreur de saisie');
 export async function voidOrder(o: Order, reason: string, refund?: { amount: number; method: PayMethod }) {
   if (o.status === 'cancelled') throw new Error('Cette commande est déjà annulée.');
   assertOpenAt(dayIso(o), 'Annulation');
@@ -52,13 +54,19 @@ export async function voidOrder(o: Order, reason: string, refund?: { amount: num
   const pcs = await reverseStock('order', o.id, `${o.number} annulée (${reason})`);
   const at = bizNow();
   const u = currentUser();
-  const pays: Payment[] = refund && refund.amount > 0 ? [{ id: newId(), at, amount: -refund.amount, method: refund.method, receivedBy: 'shop', note: `Annulation ${o.number}`, userName: u?.fullName }] : [];
+  // Vente en double / erreur de saisie : chaque paiement est annulé au même moment que lui, donc 0 Ar ce jour-là
+  // (versement, caisse du jour), sans « argent rendu » le jour de l'annulation.
+  const undo = voidCancelsMoney(o, reason);
+  const pays: Payment[] = undo
+    ? (o.payments || []).filter((p) => p.amount > 0).map((p) => ({ ...p, id: newId(), amount: -p.amount, note: `Annulation ${o.number} (${reason})`, userName: u?.fullName }))
+    : refund && refund.amount > 0 ? [{ id: newId(), at, amount: -refund.amount, method: refund.method, receivedBy: 'shop', note: `Annulation ${o.number}`, userName: u?.fullName }] : [];
+  const back = pays.reduce((t, p) => t - p.amount, 0);
   await save('orders', {
     id: o.id, status: 'cancelled', statusDates: { ...(o.statusDates || {}), cancelled: at }, cancelledById: u?.id, cancelledByName: u?.fullName, payments: [...(o.payments || []), ...pays],
     notes: [o.notes, `Annulée : ${reason}`].filter(Boolean).join('\n'),
-    events: [...(o.events || []), { at, text: `Annulée (${reason}) : ${pcs} pièce(s) remises en stock${pays.length ? `, ${refund!.amount.toLocaleString('fr-FR')} Ar rendus` : ''}`, user: u?.fullName }],
+    events: [...(o.events || []), { at, text: `Annulée (${reason}) : ${pcs} pièce(s) remises en stock${pays.length ? (undo ? `, argent de la vente remis à 0 (${back.toLocaleString('fr-FR')} Ar)` : `, ${back.toLocaleString('fr-FR')} Ar rendus`) : ''}`, user: u?.fullName }],
   });
-  await audit('Vente annulée', `${o.number} — ${reason} : ${pcs} pièce(s) remises en stock${pays.length ? `, ${refund!.amount.toLocaleString('fr-FR')} Ar rendus au client` : ''}`, 'orders', o.id);
+  await audit('Vente annulée', `${o.number} — ${reason} : ${pcs} pièce(s) remises en stock${pays.length ? (undo ? `, argent de la vente remis à 0 (${back.toLocaleString('fr-FR')} Ar)` : `, ${back.toLocaleString('fr-FR')} Ar rendus au client`) : ''}`, 'orders', o.id);
 }
 export const refundSuggested = (o: Order) => Math.max(0, isWalkIn(o) ? shopPaid(o) : paid(o));
 
