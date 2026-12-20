@@ -9,7 +9,7 @@ import { addDays, mondayOf } from '../lib/money';
 import { rootOf, useMyScope } from '../lib/scope';
 import { salesLedger } from '../lib/analytics';
 import {
-  STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, deletedBoosts, restoreDeletedBoosts, isPaused, orderedBoosts,
+  STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, deletedBoosts, restoreDeletedBoosts, emptyArchivedBoosts, purgeEmptyArchivedBoosts, isPaused, orderedBoosts,
   pageName, pauseBoost, prevReading, readingOn, readingsOf, reorderBoosts, resumeBoost, saveReading, saveReal, updateBoost, type Boost, type BoostPerf,
 } from '../lib/boosts';
 import { Badge, Button, Confirm, Empty, Help, IconButton, Modal, PageHead, SelectField, TextField, navigate, toast, useRoute } from '../ui/kit';
@@ -32,7 +32,7 @@ export function BoostsPage() {
   const cur = tabs.find((t) => route.endsWith('/' + t.key)) ?? tabs[0];
   const boostRows = useTable('boosts'); useTable('boostReadings'); useTable('pageMessages'); useTable('categories'); useTable('orders');
   // Boosts supprimés avant que l'historique soit gardé : ramenés tout seuls avec leurs saisies (dépense, messages).
-  useEffect(() => { if (deletedBoosts().length) void restoreDeletedBoosts().catch(() => {}); }, [boostRows.length]);
+  useEffect(() => { void (async () => { if (deletedBoosts().length) await restoreDeletedBoosts(); if (emptyArchivedBoosts().length) await purgeEmptyArchivedBoosts(); })().catch(() => {}); }, [boostRows.length]);
   if (!cur) return <Empty icon="lock" title="Accès réservé" />;
   return (
     <>
