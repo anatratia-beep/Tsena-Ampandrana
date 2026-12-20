@@ -8,7 +8,7 @@
 // - les messages théoriques du jour = valeur du jour − valeur précédente (jamais négatif : une valeur
 //   inférieure à la précédente est une erreur de saisie et n'est pas acceptée) ;
 // - le vendeur compte aussi les messages réellement reçus sur la page (messages physiques).
-import { all, get, save, type BaseRecord } from './db';
+import { all, allDeleted, get, save, type BaseRecord } from './db';
 import { audit, currentUser, type Role, type User } from './auth';
 import { DEFAULT_COMPANY, type Company } from './settings';
 import type { Category } from './catalog';
@@ -28,6 +28,8 @@ export interface Boost extends BaseRecord {
   /** Périodes de pause (dates incluses ; `to` absent = encore en pause). */
   pauses?: { from: string; to?: string }[];
   createdByName?: string;
+  /** Supprimé de la liste : plus demandé à la saisie, mais ses saisies (dépense, messages) restent dans les comptes. */
+  archived?: boolean;
 }
 export interface BoostReading extends BaseRecord {
   boostId: string;
@@ -103,13 +105,28 @@ export async function resumeBoost(b: Boost, today: string) {
   await save('boosts', { id: b.id, status: 'active', pauses, stopReason: undefined });
   await audit('Boost', `${pageName(b.pageId)} : ${boostName(b)} repris`, 'boosts', b.id);
 }
-/** Supprimer un boost devenu inutile, avec ses saisies. */
-export async function deleteBoost(b: Boost) {
-  const rs = all<BoostReading>('boostReadings').filter((r) => r.boostId === b.id);
-  if (rs.length) await save('boostReadings', rs.map((r) => ({ id: r.id, deleted: true })));
-  await save('boosts', { id: b.id, deleted: true });
-  await audit('Boost', `${pageName(b.pageId)} : ${boostName(b)} supprimé (${rs.length} saisie(s))`, 'boosts', b.id);
+/** Supprimer un boost (ex. coupé par Meta) : il sort de la liste et n'est plus demandé à la saisie, mais ses saisies
+ *  passées (dépense, messages) restent dans les comptes : les jours déjà comptés ne changent pas. Un boost sans aucune
+ *  saisie est supprimé pour de bon. */
+export async function deleteBoost(b: Boost, today = dayOf(new Date().toISOString())) {
+  const n = readingsOf(b.id).length;
+  if (!n) { await save('boosts', { id: b.id, deleted: true }); await audit('Boost', `${pageName(b.pageId)} : ${boostName(b)} supprimé (aucune saisie)`, 'boosts', b.id); return; }
+  const pauses = [...(b.pauses ?? []).filter((p) => p.to), ...(isPaused(b) ? (b.pauses ?? []).filter((p) => !p.to) : [{ from: addDays(today, 1) }])];
+  await save('boosts', { id: b.id, archived: true, status: 'paused', pauses });
+  await audit('Boost', `${pageName(b.pageId)} : ${boostName(b)} supprimé de la liste (${n} saisie(s) gardée(s) dans les comptes)`, 'boosts', b.id);
 }
+/** Boosts supprimés avant que les saisies soient gardées : on peut les récupérer avec leurs saisies. */
+export const deletedBoosts = () => allDeleted<Boost>('boosts').filter((b) => allDeleted<BoostReading>('boostReadings').some((r) => r.boostId === b.id));
+export async function restoreDeletedBoosts() {
+  const bs = deletedBoosts();
+  const ids = new Set(bs.map((b) => b.id));
+  const rs = allDeleted<BoostReading>('boostReadings').filter((r) => ids.has(r.boostId));
+  if (rs.length) await save('boostReadings', rs.map((r) => ({ id: r.id, deleted: false })));
+  if (bs.length) await save('boosts', bs.map((b) => ({ id: b.id, deleted: false, archived: true, status: 'paused' as const, pauses: (b.pauses ?? []).some((p) => !p.to) ? b.pauses : [...(b.pauses ?? []), { from: addDays(readingsOfRaw(rs, b.id).pop()?.date ?? b.startDate, 1) }] })));
+  await audit('Boost', `${bs.length} boost(s) supprimé(s) récupéré(s) avec ${rs.length} saisie(s)`, 'boosts', bs[0]?.id);
+  return { boosts: bs.length, readings: rs.length };
+}
+const readingsOfRaw = (rs: BoostReading[], id: string) => rs.filter((r) => r.boostId === id).sort((a, b) => a.date.localeCompare(b.date));
 // Anciennes fonctions (compatibilité)
 export const stopBoost = (b: Boost, on: string, reason: string) => pauseBoost(b, on, reason);
 export const restartBoost = (b: Boost) => resumeBoost(b, dayOf(new Date().toISOString()));

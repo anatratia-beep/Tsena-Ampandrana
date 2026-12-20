@@ -9,7 +9,7 @@ import { addDays, mondayOf } from '../lib/money';
 import { rootOf, useMyScope } from '../lib/scope';
 import { salesLedger } from '../lib/analytics';
 import {
-  STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, isPaused, orderedBoosts,
+  STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, deletedBoosts, restoreDeletedBoosts, isPaused, orderedBoosts,
   pageName, pauseBoost, prevReading, readingOn, readingsOf, reorderBoosts, resumeBoost, saveReading, saveReal, updateBoost, type Boost, type BoostPerf,
 } from '../lib/boosts';
 import { Badge, Button, Confirm, Empty, Help, IconButton, Modal, PageHead, SelectField, TextField, navigate, toast, useRoute } from '../ui/kit';
@@ -30,7 +30,9 @@ export function BoostsPage() {
   const route = useRoute();
   const tabs = TABS.filter((t) => can(t.perm) || (t.key === 'suivi' && can('boosts.enter')));
   const cur = tabs.find((t) => route.endsWith('/' + t.key)) ?? tabs[0];
-  useTable('boosts'); useTable('boostReadings'); useTable('pageMessages'); useTable('categories'); useTable('orders');
+  const boostRows = useTable('boosts'); useTable('boostReadings'); useTable('pageMessages'); useTable('categories'); useTable('orders');
+  // Boosts supprimés avant que l'historique soit gardé : ramenés tout seuls avec leurs saisies (dépense, messages).
+  useEffect(() => { if (deletedBoosts().length) void restoreDeletedBoosts().catch(() => {}); }, [boostRows.length]);
   if (!cur) return <Empty icon="lock" title="Accès réservé" />;
   return (
     <>
@@ -156,8 +158,12 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
   const last = shownDays.filter((d) => d <= today).pop() ?? shownDays[0];
   const all = orderedBoosts(pageId);
   const inPeriod = (b: Boost) => shownDays.some((d) => readingOn(b.id, d)) || shownDays.some((d) => activeOn(b, d));
-  const boosts = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1] && (showPaused ? true : !isPaused(b) || inPeriod(b)));
-  const hiddenPaused = all.filter((b) => isPaused(b) && !boosts.includes(b)).length;
+  // Boost supprimé : affiché seulement les jours où il a des saisies (son historique reste dans les comptes).
+  // Par défaut seuls les boosts actifs sont affichés ; en pause et supprimés s'ouvrent avec la case (les totaux comptent tout).
+  const started = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1]);
+  const extra = started.filter((b) => b.archived ? shownDays.some((d) => readingOn(b.id, d)) : isPaused(b) && inPeriod(b));
+  const boosts = started.filter((b) => (!b.archived && !isPaused(b)) || (showPaused && extra.includes(b)));
+  const hiddenPaused = showPaused ? 0 : extra.length;
   // Premier comptage : la veille du premier jour (le dimanche avant la semaine) sert de point de départ, pour que le
   // compte du lundi soit déjà juste. Colonne affichée seulement pour la semaine où le suivi commence.
   const veille = addDays(shownDays[0], -1);
@@ -213,7 +219,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
               <button type="button" aria-pressed={metric === 'msg'} onClick={() => setMetric('msg')}>Conversations</button>
               <button type="button" aria-pressed={metric === 'spend'} onClick={() => setMetric('spend')}>Dépense ($)</button>
             </div>
-            {(hiddenPaused > 0 || showPaused) && <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={showPaused} onChange={(e) => setShowPaused(e.target.checked)} /> Afficher les boosts en pause{hiddenPaused ? ` (${hiddenPaused})` : ''}</label>}
+            {(hiddenPaused > 0 || showPaused) && <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={showPaused} onChange={(e) => setShowPaused(e.target.checked)} /> Afficher les boosts en pause / supprimés{hiddenPaused ? ` (${hiddenPaused})` : ''}</label>}
           </div>
           {(() => { const m = missingBoosts(pageId, today).length; const late = m > 0 && new Date() > boostDeadline(today); return m > 0 ? <div className={`notice ${late ? 'notice-danger' : ''}`}><Icon name="alert" /><span>{late ? <><strong>Compte boost du jour en retard</strong> ({m} boost(s) sans saisie) : à faire tout de suite. Le gérant est prévenu.</> : <>Compte boost du jour à faire <strong>avant {deadlineText(today)}</strong> ({m} boost(s)). Chaque jour, dimanche compris, le compte se fait le jour même (heures réglables dans Paramètres → Société).</>}</span></div> : null; })()}
           <Help>{metric === 'msg'
@@ -251,7 +257,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
                       </div>
                     </td>
                     <td className="bw-name"><strong>{b.label || `Boost ${b.slot}`}</strong>
-                      <div className="small muted">{paused ? <Badge tone="warn">En pause</Badge> : <Badge tone="ok">Actif</Badge>} lancé le {dd(b.startDate)}{b.dailyBudget ? ` · ${usd(b.dailyBudget)}/j` : ''}</div></td>
+                      <div className="small muted">{b.archived ? <Badge tone="neutral">Supprimé (historique gardé)</Badge> : paused ? <Badge tone="warn">En pause</Badge> : <Badge tone="ok">Actif</Badge>} lancé le {dd(b.startDate)}{b.dailyBudget ? ` · ${usd(b.dailyBudget)}/j` : ''}</div></td>
                     {showVeille && (() => {
                       if (!needsVeille(b)) return <td className="t-num muted bw-veille">·</td>;
                       const r = readingOn(b.id, veille);
@@ -286,7 +292,8 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
                     })}
                     <td className="t-num"><strong className={dl ? 'pos' : 'muted'}>{dl == null ? '—' : metric === 'msg' ? signed(dl) : usd(dl)}</strong></td>
                     <td className="t-num"><strong>{metric === 'msg' ? fmtNum(tot) : usd(tot)}</strong></td>
-                    {edit && <td className="t-actions"><div className="row" style={{ gap: 2, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+                    {edit && b.archived && <td className="t-actions"></td>}
+                    {edit && !b.archived && <td className="t-actions"><div className="row" style={{ gap: 2, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                       <IconButton icon="edit" label={`Modifier le boost ${b.slot}`} onClick={() => setForm(b)} />
                       {paused ? <IconButton icon="play" label={`Reprendre le boost ${b.slot}`} onClick={async () => { await resumeBoost(b, today); toast('Boost repris'); }} />
                         : <IconButton icon="pause" label={`Mettre en pause le boost ${b.slot}`} onClick={() => setPause(b)} />}
@@ -310,7 +317,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
       {form && <BoostForm pageId={pageId} boost={form === 'new' ? undefined : form} date={today} onClose={() => setForm(null)} />}
       {pause && <PauseModal boost={pause} onClose={() => setPause(null)} />}
       {del && <Confirm title={`Supprimer ${boostName(del)}`} danger confirmLabel="Supprimer le boost"
-        message={<p>Le boost et ses {readingsOf(del.id).length} saisie(s) seront supprimés. À faire seulement pour un boost qui ne sert plus (sinon, mettez-le en pause : son historique reste).</p>}
+        message={<p>Le boost sort de la liste et n’est plus demandé à la saisie. Ses {readingsOf(del.id).length} saisie(s) déjà faites (dépense, messages) <strong>restent dans les comptes</strong> : les jours passés ne changent pas.</p>}
         onClose={() => setDel(null)} onConfirm={async () => { await deleteBoost(del); toast('Boost supprimé'); }} />}
     </>
   );

@@ -119,6 +119,10 @@ export function get<T extends BaseRecord = BaseRecord>(table: TableName, id: str
   const r = cache.get(table)?.get(id);
   return r && !r.deleted ? (r as T) : undefined;
 }
+/** Enregistrements supprimés d'une table (pour les récupérer). */
+export function allDeleted<T extends BaseRecord = BaseRecord>(table: TableName): T[] {
+  return [...(cache.get(table)?.values() ?? [])].filter((r) => r.deleted) as T[];
+}
 export function getRaw(table: TableName, id: string) {
   return cache.get(table)?.get(id);
 }
