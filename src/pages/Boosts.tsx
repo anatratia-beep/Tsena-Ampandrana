@@ -159,8 +159,11 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
   const all = orderedBoosts(pageId);
   const inPeriod = (b: Boost) => shownDays.some((d) => readingOn(b.id, d)) || shownDays.some((d) => activeOn(b, d));
   // Boost supprimé : affiché seulement les jours où il a des saisies (son historique reste dans les comptes).
-  const boosts = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1] && (b.archived ? shownDays.some((d) => readingOn(b.id, d)) : showPaused ? true : !isPaused(b) || inPeriod(b)));
-  const hiddenPaused = all.filter((b) => !b.archived && isPaused(b) && !boosts.includes(b)).length;
+  // Par défaut seuls les boosts actifs sont affichés ; en pause et supprimés s'ouvrent avec la case (les totaux comptent tout).
+  const started = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1]);
+  const extra = started.filter((b) => b.archived ? shownDays.some((d) => readingOn(b.id, d)) : isPaused(b) && inPeriod(b));
+  const boosts = started.filter((b) => (!b.archived && !isPaused(b)) || (showPaused && extra.includes(b)));
+  const hiddenPaused = showPaused ? 0 : extra.length;
   // Premier comptage : la veille du premier jour (le dimanche avant la semaine) sert de point de départ, pour que le
   // compte du lundi soit déjà juste. Colonne affichée seulement pour la semaine où le suivi commence.
   const veille = addDays(shownDays[0], -1);
@@ -216,7 +219,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
               <button type="button" aria-pressed={metric === 'msg'} onClick={() => setMetric('msg')}>Conversations</button>
               <button type="button" aria-pressed={metric === 'spend'} onClick={() => setMetric('spend')}>Dépense ($)</button>
             </div>
-            {(hiddenPaused > 0 || showPaused) && <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={showPaused} onChange={(e) => setShowPaused(e.target.checked)} /> Afficher les boosts en pause{hiddenPaused ? ` (${hiddenPaused})` : ''}</label>}
+            {(hiddenPaused > 0 || showPaused) && <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={showPaused} onChange={(e) => setShowPaused(e.target.checked)} /> Afficher les boosts en pause / supprimés{hiddenPaused ? ` (${hiddenPaused})` : ''}</label>}
           </div>
           {(() => { const m = missingBoosts(pageId, today).length; const late = m > 0 && new Date() > boostDeadline(today); return m > 0 ? <div className={`notice ${late ? 'notice-danger' : ''}`}><Icon name="alert" /><span>{late ? <><strong>Compte boost du jour en retard</strong> ({m} boost(s) sans saisie) : à faire tout de suite. Le gérant est prévenu.</> : <>Compte boost du jour à faire <strong>avant {deadlineText(today)}</strong> ({m} boost(s)). Chaque jour, dimanche compris, le compte se fait le jour même (heures réglables dans Paramètres → Société).</>}</span></div> : null; })()}
           <Help>{metric === 'msg'
