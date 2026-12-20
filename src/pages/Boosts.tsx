@@ -30,7 +30,9 @@ export function BoostsPage() {
   const route = useRoute();
   const tabs = TABS.filter((t) => can(t.perm) || (t.key === 'suivi' && can('boosts.enter')));
   const cur = tabs.find((t) => route.endsWith('/' + t.key)) ?? tabs[0];
-  useTable('boosts'); useTable('boostReadings'); useTable('pageMessages'); useTable('categories'); useTable('orders');
+  const boostRows = useTable('boosts'); useTable('boostReadings'); useTable('pageMessages'); useTable('categories'); useTable('orders');
+  // Boosts supprimés avant que l'historique soit gardé : ramenés tout seuls avec leurs saisies (dépense, messages).
+  useEffect(() => { if (deletedBoosts().length) void restoreDeletedBoosts().catch(() => {}); }, [boostRows.length]);
   if (!cur) return <Empty icon="lock" title="Accès réservé" />;
   return (
     <>
@@ -159,7 +161,6 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
   // Boost supprimé : affiché seulement les jours où il a des saisies (son historique reste dans les comptes).
   const boosts = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1] && (b.archived ? shownDays.some((d) => readingOn(b.id, d)) : showPaused ? true : !isPaused(b) || inPeriod(b)));
   const hiddenPaused = all.filter((b) => !b.archived && isPaused(b) && !boosts.includes(b)).length;
-  const lost = edit ? deletedBoosts().filter((b) => b.pageId === pageId) : [];
   // Premier comptage : la veille du premier jour (le dimanche avant la semaine) sert de point de départ, pour que le
   // compte du lundi soit déjà juste. Colonne affichée seulement pour la semaine où le suivi commence.
   const veille = addDays(shownDays[0], -1);
@@ -208,7 +209,6 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
             <div className="row" style={{ gap: 6 }}>
               <Button variant="ghost" className="btn-sm" icon="download" onClick={exp}>Excel</Button>
               {edit && <Button className="btn-sm" icon="plus" onClick={() => setForm('new')}>Nouveau boost</Button>}
-              {lost.length > 0 && <Button className="btn-sm" variant="ghost" icon="refresh" onClick={async () => { const r = await restoreDeletedBoosts(); toast(`${r.boosts} boost(s) récupéré(s) avec leurs ${r.readings} saisie(s)`); }}>Récupérer les boosts supprimés ({lost.length})</Button>}
             </div>
           </div>
           <div className="row-between">
