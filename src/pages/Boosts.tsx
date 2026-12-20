@@ -9,7 +9,7 @@ import { addDays, mondayOf } from '../lib/money';
 import { rootOf, useMyScope } from '../lib/scope';
 import { salesLedger } from '../lib/analytics';
 import {
-  STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, isPaused, orderedBoosts,
+  STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, deletedBoosts, restoreDeletedBoosts, isPaused, orderedBoosts,
   pageName, pauseBoost, prevReading, readingOn, readingsOf, reorderBoosts, resumeBoost, saveReading, saveReal, updateBoost, type Boost, type BoostPerf,
 } from '../lib/boosts';
 import { Badge, Button, Confirm, Empty, Help, IconButton, Modal, PageHead, SelectField, TextField, navigate, toast, useRoute } from '../ui/kit';
@@ -156,8 +156,10 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
   const last = shownDays.filter((d) => d <= today).pop() ?? shownDays[0];
   const all = orderedBoosts(pageId);
   const inPeriod = (b: Boost) => shownDays.some((d) => readingOn(b.id, d)) || shownDays.some((d) => activeOn(b, d));
-  const boosts = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1] && (showPaused ? true : !isPaused(b) || inPeriod(b)));
-  const hiddenPaused = all.filter((b) => isPaused(b) && !boosts.includes(b)).length;
+  // Boost supprimé : affiché seulement les jours où il a des saisies (son historique reste dans les comptes).
+  const boosts = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1] && (b.archived ? shownDays.some((d) => readingOn(b.id, d)) : showPaused ? true : !isPaused(b) || inPeriod(b)));
+  const hiddenPaused = all.filter((b) => !b.archived && isPaused(b) && !boosts.includes(b)).length;
+  const lost = edit ? deletedBoosts().filter((b) => b.pageId === pageId) : [];
   // Premier comptage : la veille du premier jour (le dimanche avant la semaine) sert de point de départ, pour que le
   // compte du lundi soit déjà juste. Colonne affichée seulement pour la semaine où le suivi commence.
   const veille = addDays(shownDays[0], -1);
@@ -206,6 +208,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
             <div className="row" style={{ gap: 6 }}>
               <Button variant="ghost" className="btn-sm" icon="download" onClick={exp}>Excel</Button>
               {edit && <Button className="btn-sm" icon="plus" onClick={() => setForm('new')}>Nouveau boost</Button>}
+              {lost.length > 0 && <Button className="btn-sm" variant="ghost" icon="refresh" onClick={async () => { const r = await restoreDeletedBoosts(); toast(`${r.boosts} boost(s) récupéré(s) avec leurs ${r.readings} saisie(s)`); }}>Récupérer les boosts supprimés ({lost.length})</Button>}
             </div>
           </div>
           <div className="row-between">
@@ -251,7 +254,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
                       </div>
                     </td>
                     <td className="bw-name"><strong>{b.label || `Boost ${b.slot}`}</strong>
-                      <div className="small muted">{paused ? <Badge tone="warn">En pause</Badge> : <Badge tone="ok">Actif</Badge>} lancé le {dd(b.startDate)}{b.dailyBudget ? ` · ${usd(b.dailyBudget)}/j` : ''}</div></td>
+                      <div className="small muted">{b.archived ? <Badge tone="neutral">Supprimé (historique gardé)</Badge> : paused ? <Badge tone="warn">En pause</Badge> : <Badge tone="ok">Actif</Badge>} lancé le {dd(b.startDate)}{b.dailyBudget ? ` · ${usd(b.dailyBudget)}/j` : ''}</div></td>
                     {showVeille && (() => {
                       if (!needsVeille(b)) return <td className="t-num muted bw-veille">·</td>;
                       const r = readingOn(b.id, veille);
@@ -286,7 +289,8 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
                     })}
                     <td className="t-num"><strong className={dl ? 'pos' : 'muted'}>{dl == null ? '—' : metric === 'msg' ? signed(dl) : usd(dl)}</strong></td>
                     <td className="t-num"><strong>{metric === 'msg' ? fmtNum(tot) : usd(tot)}</strong></td>
-                    {edit && <td className="t-actions"><div className="row" style={{ gap: 2, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+                    {edit && b.archived && <td className="t-actions"></td>}
+                    {edit && !b.archived && <td className="t-actions"><div className="row" style={{ gap: 2, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                       <IconButton icon="edit" label={`Modifier le boost ${b.slot}`} onClick={() => setForm(b)} />
                       {paused ? <IconButton icon="play" label={`Reprendre le boost ${b.slot}`} onClick={async () => { await resumeBoost(b, today); toast('Boost repris'); }} />
                         : <IconButton icon="pause" label={`Mettre en pause le boost ${b.slot}`} onClick={() => setPause(b)} />}
@@ -310,7 +314,7 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
       {form && <BoostForm pageId={pageId} boost={form === 'new' ? undefined : form} date={today} onClose={() => setForm(null)} />}
       {pause && <PauseModal boost={pause} onClose={() => setPause(null)} />}
       {del && <Confirm title={`Supprimer ${boostName(del)}`} danger confirmLabel="Supprimer le boost"
-        message={<p>Le boost et ses {readingsOf(del.id).length} saisie(s) seront supprimés. À faire seulement pour un boost qui ne sert plus (sinon, mettez-le en pause : son historique reste).</p>}
+        message={<p>Le boost sort de la liste et n’est plus demandé à la saisie. Ses {readingsOf(del.id).length} saisie(s) déjà faites (dépense, messages) <strong>restent dans les comptes</strong> : les jours passés ne changent pas.</p>}
         onClose={() => setDel(null)} onConfirm={async () => { await deleteBoost(del); toast('Boost supprimé'); }} />}
     </>
   );
