@@ -16,6 +16,8 @@ import { useCan } from '../lib/auth';
 import { todayYmdLocal } from './Orders';
 import { FeeBoard } from './Recap';
 import { daySynthesis } from '../lib/synthesis';
+import { useSyncStatus } from '../lib/sync';
+import { addDays } from '../lib/money';
 
 const ymdOf = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -110,18 +112,33 @@ export async function pushDayToSheet(day: string) {
   const [y, m, d] = day.split('-');
   await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify((() => { const rows = sheetTable(day); return { sheet: `Livraisons ${d}-${m}-${y}`, rows, ...sheetLayout(day, rows) }; })()) });
 }
-/** Tant que l'application est ouverte : toute modification de la liste du jour est recopiée dans le cahier (quelques secondes après). */
+/** Tant que l'application est ouverte : la liste d'aujourd'hui et des 2 jours d'avant est recopiée dans le cahier
+ *  (quelques secondes après un changement). Jamais quand l'appareil n'est pas à jour (hors connexion, pas encore
+ *  synchronisé), et jamais une liste vide par-dessus une liste que cet appareil n'a pas lui-même envoyée. */
+const SHEET_KEY = (day: string) => `tsena.sheet.${day}`;
+const hashOf = (str: string) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return String(h); };
+const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* */ } };
 export function useSheetMirror(enabled: boolean) {
   const orders = useTable<Order>('orders');
   useTable('settings');
+  const sync = useSyncStatus();
   const url = enabled ? sheetUrl() : '';
-  const last = useRef('');
-  const sig = useMemo(() => (url ? JSON.stringify(sheetTable(todayYmdLocal())) : ''), [orders, url]);
+  const ready = sync.state === 'off' || ((sync.state === 'ok' || sync.state === 'syncing') && !!sync.lastSync);
+  const days = useMemo(() => {
+    if (!url || !ready) return [];
+    const today = todayYmdLocal();
+    return [0, 1, 2].map((n) => { const day = addDays(today, -n); return { day, h: hashOf(JSON.stringify(sheetTable(day))), empty: !dayRows(day).length }; });
+  }, [orders, url, ready]);
+  const key = days.map((d) => d.day + d.h).join('|');
   useEffect(() => {
-    if (!url || !sig || sig === last.current) return;
-    const t = window.setTimeout(() => { pushDayToSheet(todayYmdLocal()).then(() => { last.current = sig; }).catch(() => {}); }, 4000);
+    const todo = days.filter((d) => lsGet(SHEET_KEY(d.day)) !== d.h && (!d.empty || lsGet(SHEET_KEY(d.day)) != null));
+    if (!todo.length) return;
+    const t = window.setTimeout(async () => {
+      for (const d of todo) { try { await pushDayToSheet(d.day); lsSet(SHEET_KEY(d.day), d.h); } catch { /* réessayé au prochain changement */ } }
+    }, 4000);
     return () => clearTimeout(t);
-  }, [sig, url]);
+  }, [key]);
 }
 
 export interface ScanResult { ok: boolean; text: string }
