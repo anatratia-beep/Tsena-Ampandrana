@@ -1,13 +1,14 @@
 import { sheetLayout } from '../lib/sheetLayout';
 // Livraisons scannées : chaque ticket livraison porte un QR code (numéro de commande).
 // On le scanne au moment où le colis sort : la commande s'ajoute à la liste du jour, exportable en Excel.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { audit, currentUser } from '../lib/auth';
 import { all, get, save, useTable } from '../lib/db';
 import { fmtAr } from '../lib/catalog';
 import { ORDER_STATUS, PAY_METHODS, fmtPhone, orderTotal, type Courier, type Order, type Zone } from '../lib/orders';
 import { itemName } from '../lib/print/doc';
 import { Badge, Button, IconButton, toast } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { ScanModal, canScanCamera } from '../ui/scan';
 import { exportTables, tablesBlob, type Col } from '../ui/table';
 import { downloadBlob } from '../lib/xlsx';
@@ -124,13 +125,63 @@ export function useSheetMirror(enabled: boolean) {
   }, [sig, url]);
 }
 
+// ---------- Scans en attente : code scanné alors que la commande n'est pas encore arrivée sur cet appareil
+// (pas de connexion, commande créée ailleurs à l'instant). Gardé ici et ajouté tout seul dès que la commande arrive,
+// à l'heure du scan.
+export interface PendingScan { code: string; at: string; by?: string }
+const PENDING_KEY = 'tsena.scan.pending';
+const pendingSubs = new Set<() => void>();
+let pendingCache: PendingScan[] | null = null;
+export function pendingScans(): PendingScan[] {
+  if (!pendingCache) { try { pendingCache = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch { pendingCache = []; } }
+  return pendingCache!;
+}
+function setPending(list: PendingScan[]) {
+  pendingCache = list;
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch { /* */ }
+  pendingSubs.forEach((f) => f());
+}
+export function usePendingScans() {
+  return useSyncExternalStore((cb) => { pendingSubs.add(cb); return () => pendingSubs.delete(cb); }, pendingScans);
+}
+export const removePendingScan = (code: string) => setPending(pendingScans().filter((x) => x.code !== code));
+const looksLikeOrder = (t: string) => /commandes\//.test(t) || /^C[A-Z]{0,3}\d{3,}$/.test(norm(t));
+/** Ajoute les scans en attente dont la commande est maintenant arrivée (gardés 3 jours au plus). */
+export async function flushPendingScans() {
+  const list = pendingScans(); if (!list.length) return;
+  const orders = all<Order>('orders');
+  const limit = new Date(Date.now() - 3 * 86400000).toISOString();
+  const keep: PendingScan[] = [];
+  for (const x of list) {
+    const o = findScannedOrder(x.code, orders);
+    if (!o) { if (x.at >= limit) keep.push(x); continue; }
+    if (o.status === 'cancelled') continue;
+    if (!o.scannedOutAt || ymdOf(o.scannedOutAt) < ymdOf(x.at)) {
+      await save('orders', { id: o.id, scannedOutAt: x.at, scannedOutBy: x.by });
+      await audit('Livraison scannée', `${o.number} · ${o.name || ''} (scan en attente, ajouté à l'arrivée de la commande)`);
+    }
+  }
+  if (keep.length !== list.length) setPending(keep);
+}
+/** Tant que l'application est ouverte : les scans en attente sont ajoutés dès que leur commande arrive. */
+export function usePendingScanFlush(enabled: boolean) {
+  const orders = useTable<Order>('orders');
+  const pending = usePendingScans();
+  useEffect(() => { if (enabled && pending.length) void flushPendingScans().catch(() => {}); }, [enabled, orders, pending.length]);
+}
+
 export interface ScanResult { ok: boolean; text: string }
 /** Ajoute la commande du ticket scanné à la liste des livraisons du jour. */
 export async function scanDelivery(raw: string): Promise<ScanResult> {
   const t = raw.trim();
   const today = todayYmdLocal();
   const o = findScannedOrder(t, all<Order>('orders'));
-  if (!o) return { ok: false, text: `Code inconnu : ${t.length > 30 ? '…' + t.slice(-20) : t}` };
+  if (!o) {
+    if (!looksLikeOrder(t)) return { ok: false, text: `Code inconnu : ${t.length > 30 ? '…' + t.slice(-20) : t}` };
+    const code = /commandes\//.test(t) ? t : t.toUpperCase();
+    if (!pendingScans().some((x) => x.code === code)) setPending([...pendingScans(), { code, at: new Date().toISOString(), by: currentUser()?.fullName }]);
+    return { ok: true, text: `${code} pas encore arrivée sur cet appareil : gardée en attente, elle s’ajoutera toute seule dès qu’elle arrive` };
+  }
   if (o.status === 'cancelled') return { ok: false, text: `${o.number} est annulée : pas ajoutée` };
   if (o.scannedOutAt && ymdOf(o.scannedOutAt) === today) return { ok: true, text: `${o.number} déjà dans la liste (${o.name || 'client'})` };
   await save('orders', { id: o.id, scannedOutAt: new Date().toISOString(), scannedOutBy: currentUser()?.fullName });
@@ -227,12 +278,8 @@ export function useDeliveryScanner(enabled: boolean) {
     const flush = async (manual: boolean) => {
       const v = buf; buf = ''; fast = 0; show('');
       if (!v.trim()) return;
-      // Hors de la case de scan : seulement un vrai numéro de commande (pas une frappe au clavier ordinaire).
-      if (!manual && !findScannedOrder(v, all<Order>('orders'))) {
-        // Un vrai code de ticket (C-xxxx) qu'on ne retrouve pas : on le dit, au lieu de ne rien afficher.
-        if (/^[A-Z]{1,3}-[A-Z0-9]{3,}$/i.test(v.trim())) { const r = { ok: false, text: `Code inconnu : ${v.trim()}` }; window.dispatchEvent(new CustomEvent('tsena:scan', { detail: r })); toast(r.text, 'error'); }
-        return;
-      }
+      // Hors de la case de scan : seulement un vrai code de ticket (C-xxxx), connu ou non (non connu : mis en attente).
+      if (!manual && !findScannedOrder(v, all<Order>('orders')) && !/^[A-Z]{1,3}-[A-Z0-9]{3,}$/i.test(v.trim())) return;
       const r = await scanDelivery(v);
       window.dispatchEvent(new CustomEvent('tsena:scan', { detail: r }));
       toast(r.text, r.ok ? 'ok' : 'error');
@@ -284,6 +331,7 @@ export function ScanTab() {
   const [serial, setSerialUi] = useState<SerialState>(getSerialState());
   useEffect(() => { const on = (e: Event) => setSerialUi((e as CustomEvent<SerialState>).detail); window.addEventListener('tsena:serial', on); return () => window.removeEventListener('tsena:serial', on); }, []);
 
+  const pending = usePendingScans();
   const rows = useMemo(() => orders.filter((o) => o.scannedOutAt && ymdOf(o.scannedOutAt) === day)
     .sort((a, b) => b.scannedOutAt!.localeCompare(a.scannedOutAt!)), [orders, day]);
 
@@ -332,6 +380,12 @@ export function ScanTab() {
             <Button variant="ghost" icon="send" disabled={!rows.length} onClick={share}>Envoyer par mail</Button>
           </div>
         </div>
+        {pending.length > 0 && (
+          <div className="notice"><Icon name="alert" /><span>
+            <strong>En attente ({pending.length})</strong> : scannées mais pas encore arrivées sur cet appareil (connexion). Elles s’ajouteront toutes seules à la liste, à l’heure du scan.
+            <span className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4 }}>{pending.map((x) => <span key={x.code} className="row" style={{ gap: 2 }}><Badge tone="warn">{x.code.length > 20 ? '…' + x.code.slice(-12) : x.code} · {new Date(x.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</Badge><IconButton icon="x" label={`Retirer ${x.code}`} onClick={() => removePendingScan(x.code)} /></span>)}</span>
+          </span></div>
+        )}
         {(url || can('users.manage')) && (
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="small">{url ? <>Cahier Google Sheets : <strong>relié</strong>, la liste du jour y est recopiée à chaque changement (onglet « Livraisons {day.split('-').reverse().join('-')} »).</> : <>Cahier Google Sheets : <strong>pas encore relié</strong>.</>}</span>
