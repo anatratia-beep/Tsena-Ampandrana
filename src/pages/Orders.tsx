@@ -13,7 +13,7 @@ import {
 } from '../lib/orders';
 import { useCompany } from '../lib/settings';
 import { canSwapLine, relinkNoPageLine, correctDiscount, fixLinePrice, correctWalkInSale, swapLineVariant, swapPriceOk, netMoves, refundSuggested, voidCancelsMoney, voidOrder } from '../lib/corrections';
-import { approveRectify, canApproveRectify, cancelledBy, isSuper, planRectify, rectifyCancellation, rectifyRight, rectifySaleDay, rejectRectify, requestRectify, type RectifyDates } from '../lib/rectify';
+import { approveRectify, canApproveRectify, canFixRectify, correctRectification, cancelledBy, isSuper, planRectify, rectifyCancellation, rectifyRight, rectifySaleDay, rejectRectify, requestRectify, type RectifyDates } from '../lib/rectify';
 import { closedBy } from '../lib/closed';
 import { manualMethods } from '../ui/payments';
 import { ACCOUNTS, ACCOUNT_IDS, FEE_STATE, feeState, payDeferredFees, settleCourier, dayOf, type AccountId } from '../lib/money';
@@ -684,6 +684,7 @@ function OrderDetail({ id }: { id: string }) {
           {closed && !can('records.correct') && <span className="small muted">Erreur sur cette vente ? Le gérant ou le super-admin peut la corriger ou l’annuler.</span>}
           {canMoveValidation(o) && <Button variant="ghost" icon="clock" onClick={() => setModal('moveDay')}>Modifier la date de validation</Button>}
           {canEditPayDate() && paidList.length > 0 && <Button variant="ghost" onClick={() => (paidList.length === 1 ? setUnpaidPay(paidList[0]) : setUnpaidPick(true))}>Impayé (argent pas reçu)</Button>}
+          {canFixRectify(o) && <Button variant="ghost" icon="edit" onClick={() => setModal('fixRect')}>Corriger la rectification</Button>}
           {o.status === 'cancelled' && !o.rectifyRequest && (() => { const r = rectifyRight(o); return r.mode !== 'none'
             ? <Button variant="ghost" icon="refresh" onClick={() => setModal('rectify')}>Rectifier une annulation</Button>
             : r.why && o.kind !== 'exchange' ? <span className="small muted">{r.why}</span> : null; })()}
@@ -816,6 +817,7 @@ function OrderDetail({ id }: { id: string }) {
       {priceLine && <FixPriceModal order={o} line={priceLine} onClose={() => setPriceLine(null)} />}
       {modal === 'discount' && <DiscountFixModal order={o} onClose={() => setModal('')} />}
       {modal === 'rectify' && <RectifyModal order={o} onClose={() => setModal('')} />}
+      {modal === 'fixRect' && <FixRectifyModal order={o} onClose={() => setModal('')} />}
       {modal === 'rejectRect' && <RejectRectifyModal order={o} onClose={() => setModal('')} />}
       {modal === 'approveRect' && <ApproveRectifyModal order={o} onClose={() => setModal('')} />}
       {modal === 'moveDay' && <MoveDayModal order={o} onClose={() => setModal('')} />}
@@ -1329,6 +1331,56 @@ function RectifyModal({ order: o, onClose }: { order: Order; onClose: () => void
         {!plan.keptAny && <div className="notice notice-danger"><Icon name="alert" /><span>Aucun article livré : indiquez dans la colonne « Livré » le nombre de pièces que le client a gardées.</span></div>}
         {sup && <RectifyDatesFields order={o} value={dates} onChange={setDates} withPay={amountVal > 0} />}
         <TextField label="Motif de la rectification" value={reason} onChange={setReason} placeholder="Annulée par erreur" hint="Facultatif" />
+      </div>
+    </Modal>
+  );
+}
+
+/** Responsable : corriger une rectification mal saisie (ex. le client a gardé l'article à 30 000, pas celui à 75 000). */
+function FixRectifyModal({ order: o, onClose }: { order: Order; onClose: () => void }) {
+  const [kept, setKept] = useState<Record<string, string>>(() => Object.fromEntries(o.lines.map((l) => [l.id, String(l.qtyKept ?? 0)])));
+  const keptNum = Object.fromEntries(o.lines.map((l) => [l.id, Math.max(0, Math.min(l.qty, parseNum(kept[l.id]) ?? 0))]));
+  const [fee, setFee] = useState(String(isWalkIn(o) ? 0 : o.feeCharged ?? o.deliveryFee ?? 0));
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const plan = planRectify(o, { kept: keptNum, feeCharged: parseNum(fee) ?? 0 });
+  return (
+    <Modal title={`Corriger la rectification — ${o.number}`} onClose={onClose} wide
+      footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button><Button busy={busy} onClick={async () => {
+        if (!plan.keptAny) { toast('Indiquez au moins 1 article livré.', 'error'); return; }
+        setBusy(true);
+        try { await correctRectification(o, { kept: keptNum, feeCharged: parseNum(fee) ?? 0, reason }); toast(`${o.number} corrigée : ${ORDER_STATUS[plan.status].label}`); onClose(); }
+        catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
+      }}>Enregistrer la correction</Button></>}>
+      <div className="stack">
+        <p>Indiquez combien de pièces le client a <strong>vraiment gardées</strong>. Le stock ne bouge que de la différence ; les paiements ne changent pas.</p>
+        <div className="table-wrap">
+          <table className="table lines-table return-lines">
+            <thead><tr><th>Article</th><th className="t-num">Qté</th><th style={{ width: 110 }}>Livré</th><th className="t-num">Annulé (en stock)</th></tr></thead>
+            <tbody>
+              {o.lines.map((l) => {
+                const v = get<Variant>('variants', l.variantId); const p = v && get<Product>('products', v.productId);
+                return (
+                  <tr key={l.id}>
+                    <td><strong>{p?.code}</strong> {variantLabel(v)}<div className="small muted">{fmtAr(l.unitPrice)}</div></td>
+                    <td className="t-num num" data-label="Qté">{l.qty}</td>
+                    <td data-label="Livré"><input className="cell-input" inputMode="numeric" aria-label={`Livré ${v?.sku ?? ''}`.trim()} value={kept[l.id]} onChange={(e) => setKept({ ...kept, [l.id]: e.target.value })} /></td>
+                    <td className="t-num num" data-label="Annulé (en stock)">{l.qty - keptNum[l.id]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="money-lines">
+          <div><span>Montant actuel</span><strong className="num">{fmtAr(orderTotal(o))}</strong></div>
+          {!isWalkIn(o) && <div><span>Frais de livraison facturés</span><input className="cell-input num-input" inputMode="numeric" aria-label="Frais de livraison facturés (Ar)" value={fee} onChange={(e) => setFee(e.target.value)} /></div>}
+          <div className="ml-total"><span>= Nouveau montant de la vente</span><strong className="num">{fmtAr(plan.total)}</strong></div>
+          <div><span>Déjà payé (inchangé)</span><strong className="num">{fmtAr(plan.paid)}</strong></div>
+          <div className="ml-strong"><span>{plan.rest >= 0 ? 'Reste à payer' : 'Trop perçu'}</span><strong className="num">{fmtAr(Math.abs(plan.rest))}</strong></div>
+        </div>
+        {plan.stock.length > 0 && <p className="small muted">Stock : {plan.stock.map((m) => `${get<Variant>('variants', m.variantId)?.sku ?? '?'} ${m.qty > 0 ? `+${m.qty} (remis)` : `${m.qty} (livré)`}`).join(' ; ')}.</p>}
+        <TextField label="Motif" value={reason} onChange={setReason} placeholder="Correction de la rectification" hint="Facultatif" />
       </div>
     </Modal>
   );
