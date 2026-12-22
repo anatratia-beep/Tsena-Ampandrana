@@ -172,6 +172,46 @@ async function apply(o: Order, r: RectifyInput, req?: RectifyRequest, dates?: Re
   } finally { inFlight.delete(o.id); }
 }
 
+/** Responsable, gérant, super-admin : corriger une annulation déjà rectifiée (mauvais article ou mauvaise quantité livrés).
+ *  Même calcul que la rectification : le stock ne bouge que de la différence, les paiements ne changent pas. */
+export const canFixRectify = (o: Order) => o.status !== 'cancelled' && (o.rectifications || []).length > 0 && o.kind !== 'exchange' && canApproveRectify();
+export async function correctRectification(o: Order, r: Pick<RectifyInput, 'kept' | 'feeCharged' | 'reason'>) {
+  if (!canApproveRectify()) throw new Error('Seuls le responsable, le gérant ou le super-admin peuvent corriger une rectification.');
+  if (inFlight.has(o.id)) throw new Error('Correction déjà en cours.');
+  inFlight.add(o.id);
+  try {
+    const fresh = get<Order>('orders', o.id);
+    if (!fresh || !canFixRectify(fresh)) throw new Error('Cette commande n’a pas de rectification à corriger.');
+    const plan = planRectify(fresh, r);
+    if (!plan.keptAny) throw new Error('Indiquez au moins un article livré.');
+    const reason = r.reason.trim() || 'Correction de la rectification';
+    await pointBefore(`correction de la rectification de ${fresh.number}`);
+    const at = bizNow(); const u = currentUser();
+    const n = (fresh.rectifications || []).length + 1;
+    const walkIn = isWalkIn(fresh);
+    await save('stockMoves', plan.stock.map((m) => ({
+      id: `rect-${fresh.id}-${n}-${m.variantId}`, variantId: m.variantId, qty: m.qty,
+      type: (m.qty < 0 ? (walkIn ? 'sale' : 'dispatch') : walkIn ? 'return' : 'delivery_return') as StockMove['type'],
+      refType: 'order', refId: fresh.id, reason: `${fresh.number} — rectification corrigée (${m.qty < 0 ? 'livré' : 'remis en stock'})`, at, userId: u?.id, userName: u?.fullName,
+    })));
+    const rec: Rectification = {
+      at, user: u?.fullName, userId: u?.id, reason,
+      before: { status: fresh.status, total: orderTotal(fresh) },
+      after: { status: plan.status, total: plan.total, kept: plan.lines.map((l) => ({ lineId: l.id, kept: l.qtyKept ?? 0, qty: l.qty })), feeCharged: plan.after.feeCharged ?? 0 },
+      stock: plan.stock,
+    };
+    const kept = plan.lines.reduce((t, l) => t + (l.qtyKept ?? 0), 0), back = plan.lines.reduce((t, l) => t + (l.qtyReturned ?? 0), 0);
+    const text = `Rectification corrigée : ${kept} pièce(s) livrée(s), ${back} annulée(s) — ${ORDER_STATUS[plan.status].label}, total ${plan.total.toLocaleString('fr-FR')} Ar (avant ${orderTotal(fresh).toLocaleString('fr-FR')} Ar) — ${reason}`;
+    await save('orders', {
+      id: fresh.id, status: plan.status, lines: plan.lines, feeCharged: plan.after.feeCharged,
+      statusDates: { ...(fresh.statusDates || {}), [plan.status]: fresh.statusDates?.[plan.status] || at },
+      rectifications: [...(fresh.rectifications || []), rec],
+      events: [...(fresh.events || []), { at, text, user: u?.fullName }],
+    });
+    await audit('Rectification corrigée', `${fresh.number} — ${text}`, 'orders', fresh.id, 'high');
+  } finally { inFlight.delete(o.id); }
+}
+
 /** Rectifie tout de suite (vendeur avant la clôture, gérant, super-admin). */
 export async function rectifyCancellation(o: Order, r: RectifyInput, dates?: RectifyDates) {
   const right = rectifyRight(o);
