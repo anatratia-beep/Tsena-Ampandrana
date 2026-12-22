@@ -438,7 +438,7 @@ function CourierRecap() {
     const m = new Map<string, { id: string; name: string; count: number; fees: number; value: number; returns: number }>();
     for (let d = from; d <= to; d = addDays(d, 1)) for (const c of daySynthesis(d).couriers) {
       const r = m.get(c.id) ?? { id: c.id, name: c.name, count: 0, fees: 0, value: 0, returns: 0 };
-      r.count += c.count; r.fees += c.feesCash + c.feesMvola; r.value += c.avec; r.returns += c.returns; m.set(c.id, r);
+      r.count += c.count; r.fees += c.fees + c.feesFund; /* frais complets (seule une commande annulée n'en a pas) */ r.value += c.avec; r.returns += c.returns; m.set(c.id, r);
     }
     // Colis emportés dans la journée (sans attendre le retour du livreur) ; une commande annulée ou refusée ne compte plus.
     for (const o of orders) {
