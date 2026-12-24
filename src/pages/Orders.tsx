@@ -4,7 +4,7 @@ import { ScopeBar } from '../ui/scope';
 import { useMemo, useState } from 'react';
 import { audit, currentUser, useCan } from '../lib/auth';
 import { bizNow, get, newId, save, useTable } from '../lib/db';
-import { fmtAr, fmtNum, nextNumber, parseNum, productVariants, useCatalog, variantLabel, stockOf, type Product, type Variant , photoOf, matchQuery, matchExact, searchItems, productText, parseAr, type Category } from '../lib/catalog';
+import { addMoves, fmtAr, fmtNum, nextNumber, parseNum, productVariants, useCatalog, variantLabel, stockOf, type Product, type Variant , photoOf, matchQuery, matchExact, searchItems, productText, parseAr, type Category } from '../lib/catalog';
 import {
   addPayment, availableOf, backToPrepare, cancelOrder, cancelDeliveryToShop, MAX_REPORTS, reportCount, canPostpone, postponeOrder, cancelAfterReports, CHANNELS, completeAtShop, confirmOrder, dispatchOrder, exchangeBalance, findCustomer, fmtPhone,
   canReassign, customerIdFor, choiceQty, hasPendingChoice, needsSettlement, reassignCourier, isOutsideHours, isPickupZone, isWalkIn, orderLabel, handOverAtShop, itemsTotal, keptTotal, linePrice, markReady, normPhone, ORDER_STATUS, orderTotal, paidTotal, PAY_METHODS, recordReturn, remaining,
@@ -313,7 +313,16 @@ export function OrderForm({ order, exchangeOf, onClose, onSaved, prefill: pre }:
   const { lines: priced, adjusts } = priceOrder(lines);
   const itemsAr = itemsTotal({ lines: priced, adjusts });
   const discAr = discountAr(discount, discUnit, itemsAr);
-  const short = stockShortages(priced, order?.id);
+  // Commande déjà chez le livreur : son stock est déjà sorti, seules les pièces ajoutées doivent être disponibles.
+  const outEdit = order?.status === 'out';
+  const outDelta = useMemo(() => {
+    if (!outEdit || !order) return new Map<string, number>();
+    const m = new Map<string, number>();
+    for (const l of priced) if (l.variantId) m.set(l.variantId, (m.get(l.variantId) ?? 0) + (l.qty || 0));
+    for (const l of order.lines) if (l.variantId) m.set(l.variantId, (m.get(l.variantId) ?? 0) - (l.qty || 0));
+    return m;
+  }, [outEdit, order, priced]);
+  const short = outEdit ? stockShortages([...outDelta.entries()].filter(([, q]) => q > 0).map(([variantId, qty]) => ({ variantId, qty })), order?.id) : stockShortages(priced, order?.id);
   const shortOf = (vid: string) => short.find((x) => x.variantId === vid);
   const reservedNow = useMemo(() => reservedIndex(order?.id), [order?.id, priced.length]);
   const draft = { lines: priced, adjusts, discount: discAr, deliveryFee: parseNum(fee) || 0, payments: [], status: 'new', kind: exchangeOf ? 'exchange' : 'order', credit: exchangeOf ? exchangeOf.returnLines.reduce((s, r) => s + r.qty * r.unitPrice, 0) : 0 } as unknown as Order;
@@ -372,8 +381,14 @@ export function OrderForm({ order, exchangeOf, onClose, onSaved, prefill: pre }:
         courierId: pickup ? undefined : cid, deliveryFee: pickup ? 0 : parseNum(fee) || 0, wantedDate: wantedDate || undefined, lines: stripKeptPrices(priced), adjusts: adjusts.length ? adjusts : (order?.adjusts ? [] : undefined), discount: discAr, discountPct: discUnit === 'pct' ? Number(String(discount).replace(',', '.')) || undefined : undefined, notes: notes.trim() || undefined,
       };
       if (order) {
+        if (outEdit) data.courierId = order.courierId; // le livreur se change avec « Changer de livreur »
         await save('orders', { id: order.id, ...data });
-        await audit('Commande modifiée', order.number, 'orders', order.id);
+        if (outEdit) {
+          // Le stock de cette commande est déjà sorti : on ne sort (ou remet) que la différence.
+          await addMoves([...outDelta.entries()].filter(([, q]) => q !== 0).map(([variantId, q]) => ({ variantId, qty: -q, type: 'dispatch' as const, refType: 'order', refId: order.id, reason: `${order.number} modifiée chez le livreur` })));
+          const was = orderTotal(order), now = orderTotal({ ...order, ...data } as Order);
+          await audit('Commande modifiée (chez le livreur)', `${order.number} — ${fmtAr(was)} → ${fmtAr(now)}`, 'orders', order.id);
+        } else await audit('Commande modifiée', order.number, 'orders', order.id);
         toast('Commande enregistrée'); onClose();
       } else {
         const u = currentUser();
@@ -653,6 +668,7 @@ function OrderDetail({ id }: { id: string }) {
           <div className="page-actions">
             <PrintButton docs={printDocs(o, company)} />
             {can('orders.create') && ['new', 'confirmed', 'ready'].includes(o.status) && <Button variant="ghost" icon="edit" onClick={() => setModal('edit')}>Modifier</Button>}
+            {o.status === 'out' && o.kind !== 'exchange' && (can('records.correct') || can('handover.receive')) && <Button variant="ghost" icon="edit" onClick={() => setModal('edit')}>Modifier (client a ajouté des articles)</Button>}
           </div>
         </div>
         <div className="kv-row">
