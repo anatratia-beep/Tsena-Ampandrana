@@ -668,7 +668,7 @@ function OrderDetail({ id }: { id: string }) {
           <div className="page-actions">
             <PrintButton docs={printDocs(o, company)} />
             {can('orders.create') && ['new', 'confirmed', 'ready'].includes(o.status) && <Button variant="ghost" icon="edit" onClick={() => setModal('edit')}>Modifier</Button>}
-            {o.status === 'out' && o.kind !== 'exchange' && (can('records.correct') || can('handover.receive')) && <Button variant="ghost" icon="edit" onClick={() => setModal('edit')}>Modifier (client a ajouté des articles)</Button>}
+            {o.status === 'out' && o.kind !== 'exchange' && (can('records.correct') || can('handover.receive')) && sentToday(o) && <Button variant="ghost" icon="edit" onClick={() => setModal('edit')}>Modifier (client a ajouté des articles)</Button>}
           </div>
         </div>
         <div className="kv-row">
@@ -1404,6 +1404,8 @@ function FixRectifyModal({ order: o, onClose }: { order: Order; onClose: () => v
   );
 }
 
+/** Commande remise au livreur aujourd'hui : seule celle-ci peut encore recevoir des articles (sinon le total d'un jour passé changerait). */
+const sentToday = (o: Order) => { const at = o.dispatchedAt || o.statusDates?.out; if (!at) return false; const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayYmdLocal(); };
 export const todayYmdLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Super-admin : jour où la vente compte et jour où l'argent compte (même si la semaine est déjà clôturée). */
