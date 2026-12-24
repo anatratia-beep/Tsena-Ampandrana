@@ -633,6 +633,8 @@ function OrderDetail({ id }: { id: string }) {
   const zone = get<Zone>('zones', o.zoneId || '');
   const courier = couriers.find((c) => c.id === o.courierId);
   const closed = ['delivered', 'partial', 'refused'].includes(o.status);
+  // Vente sur place : seuls le responsable, le gérant et le super-admin peuvent la supprimer (pas les vendeurs).
+  const canDelWalk = can('records.correct') || can('handover.receive');
   const due = o.kind === 'exchange' ? exchangeBalance(o) : orderTotal(o);
   const rest = due - paidTotal(o);
   const parent = o.parentId ? orders.find((x) => x.id === o.parentId) : undefined;
@@ -677,11 +679,11 @@ function OrderDetail({ id }: { id: string }) {
           {((!closed && o.status !== 'cancelled') || rest !== 0) && o.status !== 'cancelled' && can('orders.create') && <Button variant="ghost" icon="plus" onClick={() => setModal('pay')}>{rest < 0 ? 'Rendre l’argent au client' : 'Paiement reçu'}</Button>}
           {closed && o.status !== 'refused' && can('returns.manage') && <Button variant="ghost" icon="refresh" onClick={() => setModal('exchange')}>Retour / échange</Button>}
           {canPostpone(o) && (can('orders.create') || can('deliveries.manage')) && <Button variant="ghost" icon="clock" onClick={() => setModal('postpone')}>{reportCount(o) >= MAX_REPORTS ? `Reportée ${MAX_REPORTS} fois : annuler ?` : `À reporter (${reportCount(o)}/${MAX_REPORTS})`}</Button>}
-          {!closed && o.status !== 'cancelled' && can('orders.create') && <Button variant="danger" icon="trash" onClick={() => setModal('cancel')}>Annuler / supprimer</Button>}
+          {!closed && o.status !== 'cancelled' && can('orders.create') && (!isWalkIn(o) || canDelWalk) && <Button variant="danger" icon="trash" onClick={() => setModal('cancel')}>Annuler / supprimer</Button>}
           {closed && isWalkIn(o) && can('records.correct') && <Button variant="ghost" icon="edit" onClick={() => setModal('correct')}>Modifier / corriger la vente</Button>}
           {(closed || o.status === 'out') && !isWalkIn(o) && o.status !== 'cancelled' && o.kind !== 'exchange' && canApproveRectify() && <Button variant="ghost" icon="edit" onClick={() => setModal('discount')}>Corriger la remise</Button>}
-          {closed && can('records.correct') && <Button variant="danger" icon="trash" onClick={() => setModal('void')}>Annuler / supprimer la vente</Button>}
-          {closed && !can('records.correct') && <span className="small muted">Erreur sur cette vente ? Le gérant ou le super-admin peut la corriger ou l’annuler.</span>}
+          {closed && (can('records.correct') || (isWalkIn(o) && canDelWalk)) && <Button variant="danger" icon="trash" onClick={() => setModal('void')}>Annuler / supprimer la vente</Button>}
+          {closed && !can('records.correct') && !(isWalkIn(o) && canDelWalk) && <span className="small muted">Erreur sur cette vente ? {isWalkIn(o) ? 'Le responsable, le gérant ou le super-admin' : 'Le gérant ou le super-admin'} peut la corriger ou l’annuler.</span>}
           {canMoveValidation(o) && <Button variant="ghost" icon="clock" onClick={() => setModal('moveDay')}>Modifier la date de validation</Button>}
           {canEditPayDate() && paidList.length > 0 && <Button variant="ghost" onClick={() => (paidList.length === 1 ? setUnpaidPay(paidList[0]) : setUnpaidPick(true))}>Impayé (argent pas reçu)</Button>}
           {canFixRectify(o) && <Button variant="ghost" icon="edit" onClick={() => setModal('fixRect')}>Corriger la rectification</Button>}
