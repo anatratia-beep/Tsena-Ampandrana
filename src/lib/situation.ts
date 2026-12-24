@@ -6,6 +6,7 @@ import { rootOf, variantPage } from './scope';
 import { addDays, dayOf } from './money';
 import { isStaffBuy, isWalkIn, type Order, type PayMethod } from './orders';
 import type { Category } from './catalog';
+import { isEntryError } from './corrections';
 
 export interface PageSit {
   id: string; name: string;
@@ -129,7 +130,7 @@ export function situation(from: string, to: string, pages?: string[]) {
     const sh = orderShares(o);
     const val = Math.max(0, itemsValue(o));
     // 2. Annulé : commandes de la période qui ont été annulées
-    if (o.status === 'cancelled' && inRange(o.createdAt, from, to)) {
+    if (o.status === 'cancelled' && !isEntryError(o) && inRange(o.createdAt, from, to)) {
       let mine = false;
       for (const [p, f] of sh) { if (!keep(p)) continue; mine = true; const r = row(p); r.cancelled += val * f; r.cancelledN++; }
       if (mine) uniq.cancelled.add(o.id);
@@ -220,7 +221,7 @@ export function restLedger(from: string, to: string, pages?: string[], until?: s
 export function cancelledRests(from: string, to: string): (RestRow & { cancelled: number })[] {
   const out: (RestRow & { cancelled: number })[] = [];
   for (const o of all<Order>('orders')) {
-    if (o.status !== 'cancelled' || o.internal || o.cancelChecked || (!isWalkIn(o) && !o.dispatchedAt)) continue;
+    if (o.status !== 'cancelled' || o.internal || o.cancelChecked || isEntryError(o) || (!isWalkIn(o) && !o.dispatchedAt)) continue;
     const day = dayOf(isWalkIn(o) ? o.createdAt : o.dispatchedAt!);
     if (!day || day < from || day > to) continue;
     const value = Math.max(0, itemsValue(o));

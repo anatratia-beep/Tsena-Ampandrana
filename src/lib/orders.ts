@@ -113,6 +113,8 @@ export interface Order extends BaseRecord {
   backdated?: { what: string; day: string; at: string; by?: string; closed?: string }[];
   /** Qui a annulé (pour « Rectifier une annulation » : le vendeur rectifie ses propres annulations). */
   cancelledById?: string; cancelledByName?: string;
+  /** Vente sur place supprimée comme erreur de saisie ou doublon : ne compte nulle part. */
+  voidedAsError?: boolean;
   /** Annulations rectifiées (annulée par erreur) : historique, et demande en attente du super-admin. */
   rectifications?: Rectification[];
   rectifyRequest?: RectifyRequest;
