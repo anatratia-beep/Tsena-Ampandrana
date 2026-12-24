@@ -47,6 +47,8 @@ const dayIso = (o: Order) => (isWalkIn(o) ? o.createdAt : o.dispatchedAt || o.cr
  */
 /** Vente sur place saisie par erreur (en double, erreur de saisie) : l'argent n'a jamais été reçu deux fois. */
 export const voidCancelsMoney = (o: Order, reason: string) => isWalkIn(o) && (reason === 'Vente en double' || reason === 'Erreur de saisie');
+/** Vente sur place supprimée comme erreur de saisie ou doublon : elle n'a jamais existé, elle ne compte nulle part (pas même en « Annulé »). */
+export const isEntryError = (o: Order) => o.status === 'cancelled' && isWalkIn(o) && (!!o.voidedAsError || /Annulée : (Vente en double|Erreur de saisie)/.test(o.notes || ''));
 export async function voidOrder(o: Order, reason: string, refund?: { amount: number; method: PayMethod }) {
   if (o.status === 'cancelled') throw new Error('Cette commande est déjà annulée.');
   assertOpenAt(dayIso(o), 'Annulation');
@@ -62,7 +64,7 @@ export async function voidOrder(o: Order, reason: string, refund?: { amount: num
     : refund && refund.amount > 0 ? [{ id: newId(), at, amount: -refund.amount, method: refund.method, receivedBy: 'shop', note: `Annulation ${o.number}`, userName: u?.fullName }] : [];
   const back = pays.reduce((t, p) => t - p.amount, 0);
   await save('orders', {
-    id: o.id, status: 'cancelled', statusDates: { ...(o.statusDates || {}), cancelled: at }, cancelledById: u?.id, cancelledByName: u?.fullName, payments: [...(o.payments || []), ...pays],
+    id: o.id, status: 'cancelled', statusDates: { ...(o.statusDates || {}), cancelled: at }, cancelledById: u?.id, cancelledByName: u?.fullName, payments: [...(o.payments || []), ...pays], ...(voidCancelsMoney(o, reason) ? { voidedAsError: true } : {}),
     notes: [o.notes, `Annulée : ${reason}`].filter(Boolean).join('\n'),
     events: [...(o.events || []), { at, text: `Annulée (${reason}) : ${pcs} pièce(s) remises en stock${pays.length ? (undo ? `, argent de la vente remis à 0 (${back.toLocaleString('fr-FR')} Ar)` : `, ${back.toLocaleString('fr-FR')} Ar rendus`) : ''}`, user: u?.fullName }],
   });
