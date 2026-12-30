@@ -10,7 +10,7 @@ import { rootOf, useMyScope } from '../lib/scope';
 import { salesLedger } from '../lib/analytics';
 import {
   STOP_REASONS, VERDICT, activeBoosts, boostDeadline, deadlineText, lastEntry, missingBoosts, activeOn, allPages, boostName, boostPerformance, createBoost, dayStats, deleteBoost, deletedBoosts, restoreDeletedBoosts, emptyArchivedBoosts, purgeEmptyArchivedBoosts, isPaused, orderedBoosts,
-  pageName, pauseBoost, prevReading, readingOn, readingsOf, reorderBoosts, resumeBoost, saveReading, saveReal, updateBoost, type Boost, type BoostPerf,
+  hasData, pageName, pauseBoost, prevReading, readingOn, readingsOf, reorderBoosts, resumeBoost, saveReading, saveReal, updateBoost, type Boost, type BoostPerf,
 } from '../lib/boosts';
 import { Badge, Button, Confirm, Empty, Help, IconButton, Modal, PageHead, SelectField, TextField, navigate, toast, useRoute } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -157,11 +157,11 @@ function PageTable({ pageId, days }: { pageId: string; days: string[] }) {
   }, [days.join()]);
   const last = shownDays.filter((d) => d <= today).pop() ?? shownDays[0];
   const all = orderedBoosts(pageId);
-  const inPeriod = (b: Boost) => shownDays.some((d) => readingOn(b.id, d)) || shownDays.some((d) => activeOn(b, d));
   // Boost supprimé : affiché seulement les jours où il a des saisies (son historique reste dans les comptes).
   // Par défaut seuls les boosts actifs sont affichés ; en pause et supprimés s'ouvrent avec la case (les totaux comptent tout).
   const started = all.filter((b) => b.startDate <= shownDays[shownDays.length - 1]);
-  const extra = started.filter((b) => b.archived ? shownDays.some((d) => readingOn(b.id, d)) : isPaused(b) && inPeriod(b));
+  // Case « en pause / supprimés » : tous les boosts en pause et tous les supprimés qui ont eu des messages ou une dépense, même d'une autre semaine.
+  const extra = started.filter((b) => b.archived ? hasData(readingsOf(b.id)) : isPaused(b));
   const boosts = started.filter((b) => (!b.archived && !isPaused(b)) || (showPaused && extra.includes(b)));
   const hiddenPaused = showPaused ? 0 : extra.length;
   // Premier comptage : la veille du premier jour (le dimanche avant la semaine) sert de point de départ, pour que le
