@@ -239,7 +239,8 @@ function PrevUnpaidModal({ from, to, onClose }: { from: string; to: string; onCl
         if (c) {
           await settleCourier(c, [o.id], deliveryNet(o).net, 'cash', 'Payé depuis la liste des impayés', { alreadyReceived: true });
           if (courierSplit(o).fee > 0) await save('orders', { id: o.id, feeStatus: 'kept' });
-        } else if (remaining(o) > 0.5) await addPayment(o, { amount: remaining(o), method: 'cash', receivedBy: 'shop', note: 'Payé (liste des impayés)' });
+        // Vente d'une semaine passée : l'argent a déjà été reçu, il compte le jour de la vente (pas aujourd'hui).
+        } else if (remaining(o) > 0.5) await addPayment(o, { amount: remaining(o), method: 'cash', receivedBy: 'shop', note: 'Payé (liste des impayés)' }, o.returnedAt || o.dispatchedAt || o.createdAt);
         toast(`${o.number} payée`);
       }
     } catch (e: any) { toast(e?.message ?? String(e), 'error'); }
