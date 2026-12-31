@@ -564,6 +564,11 @@ function SituationCard({ from: f, to: t, foldable }: { from?: string; to?: strin
       return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)}`}><button type="button" className="link-btn num" style={{ padding: 0, font: 'inherit' }} aria-expanded={open} title="Voir le détail" onClick={() => setDetail(open ? '' : key)}>{fmtAr(v)}</button>
         {open ? <div className="small" style={{ whiteSpace: 'nowrap' }}>Jour de la vente : {fmtAr(r.pay[m] || 0)}<br />1er paiement {c.l} : {fmtAr(r.later[m].l1)}<br />2ème paiement {c.l} : {fmtAr(r.later[m].l2)}<br /><strong>Total : {fmtAr(v)}</strong></div> : null}</td>;
     }
+    if (c.k === 'rest' && v && r.restList?.length) {
+      const key = `${r.id}:rest`, open = detail === key;
+      return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)} neg`}><button type="button" className="link-btn num neg" style={{ padding: 0, font: 'inherit' }} aria-expanded={open} title="Voir les commandes" onClick={() => setDetail(open ? '' : key)}>{fmtAr(v)}</button><div className="small muted">{sub(c, r)}</div>
+        {open ? <div className="small" style={{ whiteSpace: 'nowrap', textAlign: 'left' }}>{r.restList.map((x) => <div key={x.id}><a href={`#/commandes/${x.id}`}>{x.number}</a> : {fmtAr(x.amount)} <span className="muted">({x.why})</span></div>)}</div> : null}</td>;
+    }
     return <td key={c.k} className={`t-num sit-k-${c.k} sit-c-${grp(c.k)} ${v && c.cls ? c.cls : ''} ${c.strong ? 'sit-strong' : ''}`}>{v ? <>{c.minus ? '− ' : ''}{c.money ? fmtAr(v) : fmtNum(v)}</> : <span className="muted">—</span>}{v && sub(c, r) ? <div className="small muted">{sub(c, r)}</div> : null}</td>;
   };
   // Présentation du tableau : puces de couleur par moyen de paiement.
