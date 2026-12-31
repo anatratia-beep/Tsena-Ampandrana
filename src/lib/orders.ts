@@ -611,8 +611,8 @@ export async function splitPayment(o: Order, paymentId: string, first: { amount:
   await audit('Paiement corrigé', `${o.number} : ${text}`, 'orders', o.id);
 }
 
-export async function addPayment(o: Order, p: Omit<Payment, 'id' | 'at' | 'userName'>) {
-  const pay: Payment = { ...p, id: newId(), at: bizNow(), userName: currentUser()?.fullName };
+export async function addPayment(o: Order, p: Omit<Payment, 'id' | 'at' | 'userName'>, at?: string) {
+  const pay: Payment = { ...p, id: newId(), at: at || bizNow(), userName: currentUser()?.fullName };
   await save('orders', { id: o.id, payments: [...(o.payments || []), pay] });
   await audit('Paiement client', `${o.number} : ${pay.amount} Ar (${PAY_METHODS[pay.method]}, ${pay.receivedBy === 'shop' ? 'boutique' : 'livreur'})`, 'orders', o.id);
 }

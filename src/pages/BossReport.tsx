@@ -230,7 +230,12 @@ function PrevUnpaidModal({ from, to, onClose }: { from: string; to: string; onCl
   // Un seul clic, sans fenêtre (le détail reste possible dans la commande) :
   // « Payé » : argent encore chez le livreur → règlement de cette commande (argent déjà reçu, sans mouvement de caisse) ;
   //            sinon le reste est noté payé en espèces à la boutique. « Annulé » : la vente est annulée (stock remis).
-  const act = async (o: Order, what: 'paid' | 'void') => {
+  // « Payé » sur un reste client : choisir « argent déjà reçu » (compté le jour de la vente) ou la date du paiement.
+  const [ask, setAsk] = useState<Order | null>(null);
+  const [mode, setMode] = useState<'already' | 'date'>('already');
+  const [payDay, setPayDay] = useState(today());
+  const saleIso = (o: Order) => o.returnedAt || o.dispatchedAt || o.createdAt;
+  const act = async (o: Order, what: 'paid' | 'void', at?: string) => {
     setBusy(o.id + what);
     try {
       if (what === 'void') { await voidOrder(o, 'Annulée depuis la liste des impayés'); toast(`${o.number} annulée`); }
@@ -239,7 +244,7 @@ function PrevUnpaidModal({ from, to, onClose }: { from: string; to: string; onCl
         if (c) {
           await settleCourier(c, [o.id], deliveryNet(o).net, 'cash', 'Payé depuis la liste des impayés', { alreadyReceived: true });
           if (courierSplit(o).fee > 0) await save('orders', { id: o.id, feeStatus: 'kept' });
-        } else if (remaining(o) > 0.5) await addPayment(o, { amount: remaining(o), method: 'cash', receivedBy: 'shop', note: 'Payé (liste des impayés)' });
+        } else if (remaining(o) > 0.5) await addPayment(o, { amount: remaining(o), method: 'cash', receivedBy: 'shop', note: 'Payé (liste des impayés)' }, at);
         toast(`${o.number} payée`);
       }
     } catch (e: any) { toast(e?.message ?? String(e), 'error'); }
@@ -256,11 +261,23 @@ function PrevUnpaidModal({ from, to, onClose }: { from: string; to: string; onCl
           <thead><tr><th>Jour</th><th>Commande</th><th>Page</th><th className="t-num">Reste</th><th></th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.o.id} className="row-link" title="Double-cliquez pour ouvrir la commande" onDoubleClick={() => { onClose(); location.hash = `#/commandes/${r.o.id}`; }}><td>{dd(r.day)}</td><td><a href={`#/commandes/${r.o.id}`} onClick={onClose}><strong>{r.o.number}</strong></a> {r.o.name || r.o.facebook || r.o.phone}{r.atCourier > 0.5 ? <div className="small muted">dont {fmtAr(r.atCourier)} chez le livreur (pas encore réglé)</div> : null}</td><td>{r.pages.map(page).filter(Boolean).join(', ')}</td><td className="t-num"><strong className="neg">{fmtAr(r.rest)}</strong></td>
-              <td onDoubleClick={(e) => e.stopPropagation()}><div className="row" style={{ gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}><Button variant="ghost" icon="check" busy={busy === r.o.id + 'paid'} disabled={!!busy} onClick={() => act(r.o, 'paid')}>Payé</Button>{can('records.correct') && <Button variant="ghost" icon="trash" busy={busy === r.o.id + 'void'} disabled={!!busy} onClick={() => act(r.o, 'void')}>Annulé</Button>}</div></td></tr>
+              <td onDoubleClick={(e) => e.stopPropagation()}><div className="row" style={{ gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}><Button variant="ghost" icon="check" busy={busy === r.o.id + 'paid'} disabled={!!busy} onClick={() => { if (remaining(r.o) > 0.5) { setAsk(r.o); setMode('already'); setPayDay(today()); } else act(r.o, 'paid'); }}>Payé</Button>{can('records.correct') && <Button variant="ghost" icon="trash" busy={busy === r.o.id + 'void'} disabled={!!busy} onClick={() => act(r.o, 'void')}>Annulé</Button>}</div></td></tr>
           ))}</tbody>
           <tfoot><tr className="t-total"><td colSpan={3}>Total</td><td className="t-num">{fmtAr(total)}</td><td></td></tr></tfoot>
         </table></div>
       </div>
+      {ask && <Modal title={`${ask.number} payée — ${fmtAr(remaining(ask))}`} onClose={() => setAsk(null)}
+        footer={<><Button variant="ghost" onClick={() => setAsk(null)}>Annuler</Button><Button icon="check" busy={busy === ask.id + 'paid'} onClick={async () => {
+          const o = ask; setAsk(null);
+          await act(o, 'paid', mode === 'already' ? saleIso(o) : new Date(`${payDay}T12:00:00`).toISOString());
+        }}>Valider</Button></>}>
+        <div className="stack-s">
+          <label className="row" style={{ gap: 8, alignItems: 'flex-start' }}><input type="radio" name="paywhen" checked={mode === 'already'} onChange={() => setMode('already')} />
+            <span><strong>Argent déjà reçu</strong><br /><span className="small muted">Compté le jour de la vente ({dd(dayOf(saleIso(ask)))}) : n'entre pas dans le versement de cette semaine.</span></span></label>
+          <label className="row" style={{ gap: 8, alignItems: 'flex-start' }}><input type="radio" name="paywhen" checked={mode === 'date'} onChange={() => setMode('date')} />
+            <span><strong>Payé le</strong> <input type="date" className="cell-input" style={{ width: 'auto' }} aria-label="Date du paiement" max={today()} value={payDay} onChange={(e) => { setPayDay(e.target.value || today()); setMode('date'); }} /><br /><span className="small muted">Compté ce jour-là (versement de ce jour).</span></span></label>
+        </div>
+      </Modal>}
     </Modal>
   );
 }
