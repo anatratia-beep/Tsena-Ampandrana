@@ -23,6 +23,8 @@ export interface PageSit {
   later: Record<PayMethod, { l1: number; l2: number }>;
   /** Reste encore à payer aujourd'hui. */
   rest: number; restN: number;
+  /** Les commandes de ce reste (pour les retrouver). */
+  restList?: { id: string; number: string; amount: number; why: string }[];
   cancelled: number; cancelledN: number;
   /** Échanges pris par le client (déjà compris dans les ventes). */
   exchange: number; exchangeN: number;
@@ -119,7 +121,7 @@ export function situation(from: string, to: string, pages?: string[]) {
       r.later1 += take1 * f; r.later2 += take2 * f; r.paid += (take1 + take2) * f;
       for (const [m, x] of sh1) r.later[m].l1 += take1 * x * f;
       for (const [m, x] of sh2) r.later[m].l2 += take2 * x * f;
-      const rest = (sold - counted) * f; if (rest > 0.5) { r.rest += rest; r.restN++; }
+      const rest = (sold - counted) * f; if (rest > 0.5) { r.rest += rest; r.restN++; (r.restList ??= []).push({ id: o.id, number: o.number, amount: rest, why: (o.payments || []).some((x) => x.amount > 0 && !payDay(o, x)) ? 'argent encore chez le livreur' : o.status === 'out' ? 'en livraison' : 'le client doit encore' }); }
       if (isEx) { r.exchange += a; r.exchangeN++; }
       r.orders++;
     }
