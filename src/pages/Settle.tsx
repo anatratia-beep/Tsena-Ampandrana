@@ -1,10 +1,11 @@
 // Règlement avec le livreur (étape après « retour confirmé ») : une ou plusieurs commandes du même livreur réglées
 // en une fois — articles et frais séparés, frais du livreur (retenus, payés à part, différés), montant remis.
 import { useState } from 'react';
-import { bizNow, save } from '../lib/db';
+import { bizNow, get, save, useTable } from '../lib/db';
+import { useCan } from '../lib/auth';
 import { fmtAr, parseNum, parseAr } from '../lib/catalog';
 import { courierSplit, orderLabel, type Courier, type Order } from '../lib/orders';
-import { ACCOUNTS, ACCOUNT_IDS, addDays, courierBalance, dayOf, mondayOf, settleCourier, today, type AccountId } from '../lib/money';
+import { ACCOUNTS, ACCOUNT_IDS, addDays, courierBalance, dayOf, mondayOf, settleCourier, cancelCourierSettlement, today, type AccountId, type CourierSettlement } from '../lib/money';
 
 /**
  * « Argent déjà reçu » : s'applique seulement aux commandes livrées avant le vendredi de la semaine dernière (leur argent,
@@ -14,7 +15,7 @@ import { ACCOUNTS, ACCOUNT_IDS, addDays, courierBalance, dayOf, mondayOf, settle
 const oldCutoff = () => addDays(mondayOf(today()), -3);
 const isOld = (o: Order) => dayOf(o.returnedAt || o.dispatchedAt || o.createdAt) < oldCutoff();
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-import { Button, Modal, SelectField, TextField, toast } from '../ui/kit';
+import { Button, Confirm, Modal, SelectField, TextField, fmtDateTime, toast } from '../ui/kit';
 import { Icon } from '../ui/icons';
 
 type FeeMode = 'retenue' | 'apart' | 'plustard';
@@ -173,5 +174,33 @@ export function BulkSettleModal({ couriers, orders, onClose, onDone }: { courier
         <div className="notice"><Icon name="alert" /><span>Chaque livreur est réglé avec le montant attendu, frais gardés par le livreur. Les commandes sortent de « À régler » et ne comptent plus comme « chez le livreur ». Pour un montant différent, réglez ce livreur seul (filtre Livreur).</span></div>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Règlements des 7 derniers jours (onglet « À régler ») : le responsable peut en annuler un fait par erreur
+ * (ex. « argent déjà reçu » oublié). Ses commandes reviennent dans « À régler » ; on refait alors le règlement.
+ */
+export function RecentSettlements() {
+  const can = useCan();
+  const since = addDays(today(), -7);
+  const list = useTable<CourierSettlement>('courierSettlements').filter((s) => dayOf(s.at) >= since).sort((a, b) => b.at.localeCompare(a.at));
+  const [undo, setUndo] = useState<CourierSettlement | null>(null);
+  const [open, setOpen] = useState(false);
+  if (!list.length || !(can('handover.receive') || can('records.correct'))) return null;
+  const name = (s: CourierSettlement) => get<Courier>('couriers', s.courierId)?.name ?? 'Livreur';
+  return (
+    <div className="card card-pad stack-s">
+      <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Masquer' : 'Voir'} les derniers règlements ({list.length}) — pour annuler un règlement fait par erreur</button>
+      {open && <ul className="list">{list.map((s) => (
+        <li key={s.id} className="list-item">
+          <div className="list-item-main"><span className="list-item-title">{name(s)} · {s.amount >= 0 ? `remis ${fmtAr(s.amount)}` : `payé au livreur ${fmtAr(-s.amount)}`}</span>
+            <p className="small muted">{fmtDateTime(s.at)} · {s.orderIds.length} commande(s){s.userName ? ` · ${s.userName}` : ''}{s.note ? ` · ${s.note}` : ''}</p></div>
+          <Button variant="ghost" icon="trash" onClick={() => setUndo(s)}>Annuler</Button>
+        </li>))}</ul>}
+      {undo && <Confirm title={`Annuler le règlement de ${name(undo)} du ${fmtDateTime(undo.at)} ?`} confirmLabel="Annuler ce règlement" danger onClose={() => setUndo(null)}
+        message={`${undo.orderIds.length} commande(s) reviennent dans « À régler (livreur) » et l'argent est retiré de la caisse. Refaites ensuite le règlement (en cochant « Argent déjà reçu » si besoin).`}
+        onConfirm={async () => { await cancelCourierSettlement(undo); toast('Règlement annulé : commandes de nouveau à régler'); }} />}
+    </div>
   );
 }
