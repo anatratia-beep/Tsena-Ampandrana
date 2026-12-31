@@ -310,6 +310,20 @@ export async function settleCourier(c: Courier, orderIds: string[], amount: numb
   return s as CourierSettlement;
 }
 
+/**
+ * Annuler un versement de livreur fait par erreur (ex. « argent déjà reçu » oublié) : le versement et son mouvement de caisse
+ * disparaissent, ses livraisons redeviennent « à régler » ; on peut alors refaire le versement correctement.
+ * Les commandes marquées livrées par ce versement restent livrées.
+ */
+export async function cancelCourierSettlement(s: CourierSettlement, reason = '') {
+  const c = get<Courier>('couriers', s.courierId);
+  for (const m of all<any>('cashMoves').filter((m) => m.refType === 'courierSettlements' && m.refId === s.id)) await remove('cashMoves', m.id);
+  const ids = (s.orderIds || []).filter((id) => get<Order>('orders', id)?.courierSettledAt);
+  if (ids.length) await save('orders', ids.map((id) => ({ id, courierSettledAt: null as unknown as undefined })));
+  await remove('courierSettlements', s.id);
+  await audit('Versement livreur annulé', `${c?.name ?? 'Livreur'} : ${s.amount >= 0 ? 'remis ' + s.amount : 'versé ' + -s.amount} Ar du ${s.at.slice(0, 10)} — ${ids.length} livraison(s) de nouveau à régler${reason ? ` — ${reason}` : ''}`, 'courierSettlements', s.id);
+}
+
 /** Ce qui empêche de supprimer un livreur : colis encore chez lui, argent pas réglé, frais encore dus. */
 export function courierRemovalBlockers(courierId: string): string[] {
   const b = courierBalance(courierId);

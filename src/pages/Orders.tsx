@@ -29,7 +29,7 @@ import { ProspectForm, ProspectList } from './Prospects';
 import { Zones } from './Deliveries';
 import { bucketOf, type Prospect } from '../lib/prospects';
 import { AdjustList, LotPicker, LotTag, lotPhoto } from './Lots';
-import { BulkSettleModal, SettleModal, settleRow } from './Settle';
+import { BulkSettleModal, RecentSettlements, SettleModal, settleRow } from './Settle';
 import { payDay } from '../lib/situation';
 import { saleDay } from '../lib/handovers';
 import { allPages } from '../lib/boosts';
@@ -204,6 +204,7 @@ function OrderList({ tabKey }: { tabKey?: string }) {
         )}
       </div>
       </>}
+      {regler && <RecentSettlements />}
       {settling && !selCourier && selected.length > 0 && <BulkSettleModal couriers={couriers.filter((c) => selCouriers.includes(c.id))} orders={selected} onClose={() => setSettling(false)} onDone={() => setSel([])} />}
       {settling && selCourier && <SettleModal courier={selCourier} orders={selected} onClose={() => setSettling(false)} onDone={() => setSel([])} />}
       {creating && <OrderForm onClose={() => setCreating(false)} onSaved={(o) => navigate('/commandes/' + o.id)} />}
